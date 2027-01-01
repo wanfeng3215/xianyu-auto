@@ -104,10 +104,19 @@ def gen_card_code() -> str:
 # ---------- 应用 & 中间件 ----------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import backup
+    backup.restore()          # 先拉回 GitHub 备份，再建表
     db.init()
     task = asyncio.create_task(worker.run_worker())
+    btask = asyncio.create_task(backup.run_backup_loop(300))
     yield
     task.cancel()
+    btask.cancel()
+    try:
+        await btask
+    except (asyncio.CancelledError, Exception):
+        pass
+    backup.push()             # 关停前尽力推一次
 
 
 app = FastAPI(lifespan=lifespan)
