@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS users (
   card_code   TEXT NOT NULL DEFAULT '',      -- 注册用的激活卡密
   status      TEXT NOT NULL DEFAULT 'active',-- active | disabled
   expire_at   TEXT,                          -- NULL=永久
+  xy_cookie   TEXT NOT NULL DEFAULT '',      -- 用户自己绑定的闲鱼 Cookie
   created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS cards (
@@ -79,6 +80,10 @@ def init():
     cols = [r["name"] for r in c.execute("PRAGMA table_info(products)").fetchall()]
     if "owner_id" not in cols:
         c.execute("ALTER TABLE products ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 0")
+    # 老库迁移：users 加 xy_cookie（用户自己扫码绑定的闲鱼账号）
+    ucols = [r["name"] for r in c.execute("PRAGMA table_info(users)").fetchall()]
+    if "xy_cookie" not in ucols:
+        c.execute("ALTER TABLE users ADD COLUMN xy_cookie TEXT NOT NULL DEFAULT ''")
     c.commit()
     c.close()
 
