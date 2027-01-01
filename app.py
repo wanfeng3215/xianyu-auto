@@ -251,7 +251,7 @@ async def resend(request: Request, order_id: int):
     c.close()
     if not o or not _order_visible(me, o):
         raise HTTPException(404)
-    client = XianyuClient(db.get_setting("cookie"), db.get_setting("app_key"))
+    client = XianyuClient(_owner_cookie(o["owner_id"] or 0), db.get_setting("app_key"))
     raw = __import__("json").loads(o["raw"] or "{}")
     resp = client.send_message(str(raw.get("buyer_id") or raw.get("buyerId") or ""),
                                o["content_sent"] or "")
@@ -524,24 +524,100 @@ async def test_connection():
         return JSONResponse({"error": str(e)})
 
 
-# ---------- 管理：扫码登录 ----------
+# ---------- 管理：扫码登录（管理员+用户共用，按登录者分 scope） ----------
+def _qr_scope(me) -> str:
+    return "admin" if me["is_admin"] else "u%d" % me["uid"]
+
+
 @app.post("/api/qr/start")
-async def qr_start():
+async def qr_start(request: Request):
     import qrlogin
+    me = me_of(request)
     try:
-        r = qrlogin.start()
+        r = qrlogin.start(_qr_scope(me))
         return JSONResponse(r)
     except Exception as e:
         return JSONResponse({"error": str(e)})
 
 
 @app.get("/api/qr/poll")
-async def qr_poll():
+async def qr_poll(request: Request):
     import qrlogin
+    me = me_of(request)
+    scope = _qr_scope(me)
     try:
-        return JSONResponse(qrlogin.poll())
+        r = qrlogin.poll(scope)
+        # 管理员：直接存进全局 settings（用户由前端把 cookie 提交到 /account/cookie）
+        if r.get("status") == "confirmed" and r.get("cookie"):
+            if me["is_admin"]:
+                db.set_setting("cookie", r["cookie"])
+                r["cookie"] = ""
+        return JSONResponse(r)
     except Exception as e:
         return JSONResponse({"status": "error", "message": str(e)})
+
+
+# ---------- 用户：我的闲鱼账号 ----------
+def _owner_cookie(owner_id: int) -> str:
+    if owner_id == 0:
+        return db.get_setting("cookie")
+    c = db.connect()
+    u = c.execute("SELECT xy_cookie FROM users WHERE id=?", (owner_id,)).fetchone()
+    c.close()
+    return u["xy_cookie"] if u else ""
+
+
+@app.get("/account", response_class=HTMLResponse)
+async def account_page(request: Request):
+    me = me_of(request)
+    if me["is_admin"]:
+        cookie = db.get_setting("cookie")
+    else:
+        c = db.connect()
+        u = c.execute("SELECT xy_cookie FROM users WHERE id=?", (me["uid"],)).fetchone()
+        c.close()
+        cookie = u["xy_cookie"] if u else ""
+    return templates.TemplateResponse(request, "account.html",
+                                      C(request, cookie=cookie, me=me))
+
+
+@app.post("/account/cookie")
+async def account_cookie_save(request: Request, cookie: str = Form("")):
+    me = me_of(request)
+    cookie = cookie.strip()
+    if me["is_admin"]:
+        db.set_setting("cookie", cookie)
+    else:
+        c = db.connect()
+        c.execute("UPDATE users SET xy_cookie=? WHERE id=?", (cookie, me["uid"]))
+        c.commit(); c.close()
+    return RedirectResponse("/account", status_code=303)
+
+
+@app.get("/account/clear")
+async def account_clear(request: Request):
+    me = me_of(request)
+    if me["is_admin"]:
+        db.set_setting("cookie", "")
+    else:
+        c = db.connect()
+        c.execute("UPDATE users SET xy_cookie='' WHERE id=?", (me["uid"],))
+        c.commit(); c.close()
+    return RedirectResponse("/account", status_code=303)
+
+
+@app.post("/account/test")
+async def account_test(request: Request):
+    """用当前登录者的 Cookie 拉一页订单验证是否有效。"""
+    me = me_of(request)
+    cookie = db.get_setting("cookie") if me["is_admin"] else _owner_cookie(me["uid"])
+    client = XianyuClient(cookie, db.get_setting("app_key"))
+    try:
+        resp = client.call("mtop.taobao.idle.trade.orderlist.h5", "1.0",
+                           {"pageIndex": 1, "pageSize": 5, "orderStatus": "all"})
+        return JSONResponse(resp)
+    except Exception as e:
+        return JSONResponse({"error": str(e)})
 
 
 if __name__ == "__main__":
