@@ -121,6 +121,10 @@ code.mono{font-family:Consolas,monospace;font-size:12.5px;background:#f8fafc;pad
   <nav>
     <a href="/" class="{{ 'on' if request.url.path == '/' }}">📦 订单</a>
     <a href="/products" class="{{ 'on' if request.url.path.startswith('/products') }}">🏷️ 商品</a>
+    {% if not me.is_admin %}
+    <div class="group">我的</div>
+    <a href="/account" class="{{ 'on' if request.url.path.startswith('/account') }}">🐟 我的闲鱼账号</a>
+    {% endif %}
     {% if me.is_admin %}
     <div class="group">管理</div>
     <a href="/cards" class="{{ 'on' if request.url.path.startswith('/cards') }}">🎫 卡密</a>
