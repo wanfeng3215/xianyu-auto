@@ -137,3 +137,22 @@ def ship(client: XianyuClient, order_id: int, product, o: dict):
               (status, order_id))
     c.commit(); c.close()
     log.info("订单 %s → %s", o["order_no"], status)
+
+    # 确认发货：把闲鱼「待发货」自动确认成「已发货」（虚拟发货/无需物流）
+    _confirm_ship(client, order_id, o["order_no"])
+
+
+def _confirm_ship(client: XianyuClient, order_id: int, order_no: str):
+    c = db.connect()
+    try:
+        resp = client.confirm_ship(order_no)
+        ok = any("SUCCESS" in r for r in (resp.get("ret") or []))
+        if ok:
+            c.execute("UPDATE orders SET shipped=1 WHERE id=?", (order_id,))
+            log.info("订单 %s 闲鱼发货确认成功", order_no)
+        else:
+            log.warning("订单 %s 确认发货返回异常: %s", order_no, resp.get("ret"))
+    except Exception:
+        log.exception("订单 %s 确认发货出错", order_no)
+    finally:
+        c.commit(); c.close()
