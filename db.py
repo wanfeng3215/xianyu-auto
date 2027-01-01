@@ -45,6 +45,26 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at   TEXT
 );
+CREATE TABLE IF NOT EXISTS users (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  username    TEXT UNIQUE NOT NULL,
+  pass_hash   TEXT NOT NULL,
+  device_code TEXT NOT NULL DEFAULT '',      -- 注册时绑定的设备码
+  card_code   TEXT NOT NULL DEFAULT '',      -- 注册用的激活卡密
+  status      TEXT NOT NULL DEFAULT 'active',-- active | disabled
+  expire_at   TEXT,                          -- NULL=永久
+  created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS cards (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  code      TEXT UNIQUE NOT NULL,
+  days      INTEGER NOT NULL DEFAULT 0,      -- 0=永久
+  note      TEXT NOT NULL DEFAULT '',
+  status    TEXT NOT NULL DEFAULT 'unused',  -- unused | used | revoked
+  used_by   INTEGER,
+  used_at   TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
 """
 
 def connect():
@@ -55,6 +75,10 @@ def connect():
 def init():
     c = connect()
     c.executescript(SCHEMA)
+    # 老库迁移：products 加 owner_id（0=管理员自己）
+    cols = [r["name"] for r in c.execute("PRAGMA table_info(products)").fetchall()]
+    if "owner_id" not in cols:
+        c.execute("ALTER TABLE products ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 0")
     c.commit()
     c.close()
 
