@@ -1,12 +1,21 @@
 {% extends "base.html" %}
+{% block title %}登录 — 闲鱼自动发货{% endblock %}
 {% block content %}
-<div class="card" style="max-width:380px;margin:80px auto;">
-  <h2>登录</h2>
-  {% if error %}<p style="color:#dc2626">{{ error }}</p>{% endif %}
+<div class="auth-card">
+  <div class="logo">🐟</div>
+  <h2>闲鱼自动发货</h2>
+  <div class="sub">登录你的账号</div>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div class="success">{{ msg }}</div>{% endif %}
   <form method="post" action="/login">
-    <label>后台密码</label>
-    <input type="password" name="pw" autofocus>
-    <div style="margin-top:16px"><button type="submit">进入</button></div>
+    <label>用户名</label>
+    <input type="text" name="username" autofocus autocomplete="username">
+    <label>密码</label>
+    <input type="password" name="pw" autocomplete="current-password">
+    <input type="hidden" name="device" value="">
+    <button type="submit">登 录</button>
   </form>
+  <div class="device-line">🖥️ 本机设备码：<code id="deviceShow">检测中…</code></div>
+  <div class="foot">没有账号？<a href="/register">用卡密注册</a></div>
 </div>
 {% endblock %}
