@@ -21,26 +21,42 @@ async def run_worker():
         await asyncio.sleep(max(10, interval))
 
 
+def _owner_accounts(c) -> list:
+    """[(owner_id, cookie), ...]：管理员(0) 用全局 Cookie，用户用各自绑定的。"""
+    accounts = []
+    admin_cookie = db.get_setting("cookie")
+    if admin_cookie:
+        accounts.append((0, admin_cookie))
+    for u in c.execute("SELECT id, xy_cookie FROM users WHERE xy_cookie<>'' AND status='active'").fetchall():
+        accounts.append((u["id"], u["xy_cookie"]))
+    return accounts
+
+
 def tick():
-    cookie = db.get_setting("cookie")
-    if not cookie:
-        return
     app_key = db.get_setting("app_key", "")
-    client = XianyuClient(cookie, app_key)
-    resp = client.sold_orders()
-    if resp.get("ret") and not any("SUCCESS" in r for r in resp.get("ret", [])):
-        log.warning("拉单返回异常: %s", resp.get("ret"))
-        return
-    orders = xianyu.parse_order_list(resp)
-    log.info("拉到 %s 条订单", len(orders))
-    for o in orders:
+    c = db.connect()
+    accounts = _owner_accounts(c)
+    c.close()
+    for owner_id, cookie in accounts:
+        client = XianyuClient(cookie, app_key)
         try:
-            process_order(client, o)
+            resp = client.sold_orders()
         except Exception:
-            log.exception("处理订单 %s 出错", o.get("order_no"))
+            log.exception("拉单出错 owner=%s", owner_id)
+            continue
+        if resp.get("ret") and not any("SUCCESS" in r for r in resp.get("ret", [])):
+            log.warning("owner=%s 拉单返回异常: %s", owner_id, resp.get("ret"))
+            continue
+        orders = xianyu.parse_order_list(resp)
+        log.info("owner=%s 拉到 %s 条订单", owner_id, len(orders))
+        for o in orders:
+            try:
+                process_order(client, o, owner_id)
+            except Exception:
+                log.exception("处理订单 %s 出错", o.get("order_no"))
 
 
-def process_order(client: XianyuClient, o: dict):
+def process_order(client: XianyuClient, o: dict, owner_id: int):
     order_no = o["order_no"]
     if not order_no:
         return
@@ -49,7 +65,7 @@ def process_order(client: XianyuClient, o: dict):
     if seen:
         c.close()
         return  # 已入库，不管状态（重发走网页）
-    product = match_product(c, o)
+    product = match_product(c, o, owner_id)
     pid = product["id"] if product else None
     c.execute(
         "INSERT INTO orders(order_no,buyer_nick,item_title,price,product_id,status,raw) "
@@ -59,25 +75,26 @@ def process_order(client: XianyuClient, o: dict):
     row = c.execute("SELECT id FROM orders WHERE order_no=?", (order_no,)).fetchone()
     order_id = row["id"]
     c.close()
-    log.info("新订单 %s (%s)，匹配商品: %s", order_no, o["item_title"],
+    log.info("新订单 %s (%s)，owner=%s，匹配商品: %s", order_no, o["item_title"], owner_id,
              product["title"] if product else "无")
     if product:
         ship(client, order_id, product, o)
 
 
-def match_product(c, o: dict):
-    """先按商品ID精确匹配，再按标题关键词模糊匹配。"""
+def match_product(c, o: dict, owner_id: int):
+    """只匹配这个归属人的商品：先按商品ID精确，再按标题关键词模糊。"""
     if o.get("item_id"):
         row = c.execute(
-            "SELECT * FROM products WHERE enabled=1 AND item_id=? AND item_id<>''",
-            (o["item_id"],)).fetchone()
+            "SELECT * FROM products WHERE enabled=1 AND item_id=? AND item_id<>'' AND owner_id=?",
+            (o["item_id"], owner_id)).fetchone()
         if row:
             return row
     title = o.get("item_title") or ""
     if title:
         return c.execute(
-            "SELECT * FROM products WHERE enabled=1 AND keyword<>'' AND ? LIKE '%'||keyword||'%'",
-            (title,)).fetchone()
+            "SELECT * FROM products WHERE enabled=1 AND owner_id=? AND keyword<>'' "
+            "AND ? LIKE '%'||keyword||'%'",
+            (owner_id, title)).fetchone()
     return None
 
 
