@@ -98,6 +98,17 @@ class XianyuClient:
         }
         return self.call("mtop.taobao.idle.message.send", "1.0", data)
 
+    # ---- 确认发货（无需物流） ----
+    def confirm_ship(self, order_id: str) -> dict:
+        """把「待发货」订单确认成「已发货」（虚拟发货/无需物流）。"""
+        data = {
+            "orderId": str(order_id),
+            "tradeText": "",
+            "picList": [],
+            "newUnconsign": True,
+        }
+        return self.call("mtop.taobao.idle.logistic.consign.dummy", "1.0", data)
+
 
 # ---------- 解析辅助（字段做宽松兼容，接口改版时只改这里） ----------
 def _pick(d: dict, *keys, default=None):
