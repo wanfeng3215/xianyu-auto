@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}注册 — 闲鱼自动发货{% endblock %}
+{% block content %}
+<div class="auth-card">
+  <div class="logo">🎫</div>
+  <h2>卡密注册</h2>
+  <div class="sub">输入激活卡密开通账号，卡密自动绑定当前设备</div>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/register">
+    <label>用户名</label>
+    <input type="text" name="username" autofocus>
+    <label>密码</label>
+    <input type="password" name="pw">
+    <label>确认密码</label>
+    <input type="password" name="pw2">
+    <label>激活卡密</label>
+    <input type="text" name="card" placeholder="例如 AB3JK-9M2PQ" style="text-transform:uppercase">
+    <input type="hidden" name="device" value="">
+    <button type="submit">激活账号</button>
+  </form>
+  <div class="device-line">🖥️ 本机设备码：<code id="deviceShow">检测中…</code><br></div>
+  <div class="foot">已有账号？<a href="/login">去登录</a></div>
+</div>
+{% endblock %}
