@@ -23,12 +23,12 @@ LOGIN_BASE = "https://login.taobao.com"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
-# 单会话状态（同一时间只允许一个二维码）
-_state = {}
+# 多会话状态：{scope: {...}}，scope = "admin" 或 "u<uid>"
+_states = {}
 
 
-def start() -> dict:
-    """生成二维码。返回 {svg, t, ck}。"""
+def start(scope: str) -> dict:
+    """生成二维码。返回 {svg, code_content}。"""
     client = httpx.Client(timeout=20, headers={
         "User-Agent": UA,
         "Referer": LOGIN_BASE + "/",
@@ -42,21 +42,25 @@ def start() -> dict:
     body = r.json()
     d = body["content"]["data"]
     svg = segno.make(d["codeContent"], error="M").svg_inline(scale=7)
-    _state.clear()
-    _state.update(client=client, t=d["t"], ck=d["ck"],
-                  code_content=d["codeContent"], started=time.time())
+    _states[scope] = {
+        "client": client, "t": d["t"], "ck": d["ck"],
+        "code_content": d["codeContent"], "started": time.time(),
+    }
     return {"svg": svg, "code_content": d["codeContent"]}
 
 
-def poll() -> dict:
+def poll(scope: str) -> dict:
     """轮询一次。返回 {status: waiting|scaned|confirmed|expired|error, ...}。
 
-    confirmed 时自动完成 Cookie 交换并把结果存进 settings。
+    confirmed 时自动完成 Cookie 交换，Cookie 放在结果的 cookie 字段里，
+    由调用方决定存哪（管理员→settings，用户→users.xy_cookie）。
     """
-    if not _state:
+    st = _states.get(scope)
+    if not st:
         return {"status": "idle"}
-    client, t, ck = _state["client"], _state["t"], _state["ck"]
-    if time.time() - _state["started"] > 300:
+    client, t, ck = st["client"], st["t"], st["ck"]
+    if time.time() - st["started"] > 300:
+        _states.pop(scope, None)
         return {"status": "expired"}
     r = client.post(LOGIN_BASE + "/newlogin/qrcode/query.do",
                     data={"t": t, "ck": ck, "appName": "taobao", "appEntrance": "taobao"})
@@ -70,13 +74,12 @@ def poll() -> dict:
     status = d.get("qrCodeStatus", "")
     if status == "CONFIRMED":
         cookie = _exchange(client, d)
+        _states.pop(scope, None)
         if cookie:
-            import db
-            db.set_setting("cookie", cookie)
-            _state.clear()
-            return {"status": "confirmed"}
+            return {"status": "confirmed", "cookie": cookie}
         return {"status": "error", "message": "确认后没换到 Cookie，看服务端日志"}
     if status in ("EXPIRED", "CANCELED"):
+        _states.pop(scope, None)
         return {"status": "expired"}
     if status == "SCANED":
         return {"status": "scaned"}
