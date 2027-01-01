@@ -1,0 +1,73 @@
+# -*- coding: utf-8 -*-
+"""SQLite 数据层"""
+import os
+import sqlite3
+from pathlib import Path
+
+# HF Spaces 等平台上 /data 是持久盘，数据库放那里才不会被重启清掉
+DB_DIR = Path(os.environ.get("DATA_DIR", str(Path(__file__).resolve().parent)))
+DB_DIR.mkdir(parents=True, exist_ok=True)
+DB_PATH = DB_DIR / "data.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+CREATE TABLE IF NOT EXISTS products (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  title      TEXT NOT NULL DEFAULT '',       -- 商品备注名（自己认的）
+  item_id    TEXT NOT NULL DEFAULT '',       -- 闲鱼商品ID（精确匹配，优先）
+  keyword    TEXT NOT NULL DEFAULT '',       -- 标题关键词（模糊匹配）
+  ptype      TEXT NOT NULL DEFAULT 'kami',   -- kami=卡密 | fixed=固定内容
+  content    TEXT NOT NULL DEFAULT '',       -- 固定内容时发的文字
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS kamis (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL,
+  code       TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'unused', -- unused | sent
+  order_no   TEXT,
+  sent_at    TEXT
+);
+CREATE TABLE IF NOT EXISTS orders (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_no     TEXT UNIQUE,
+  buyer_nick   TEXT,
+  item_title   TEXT,
+  price        REAL,
+  product_id   INTEGER,
+  content_sent TEXT,
+  status       TEXT NOT NULL DEFAULT 'new',  -- new | sent | manual | failed
+  raw          TEXT,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at   TEXT
+);
+"""
+
+def connect():
+    c = sqlite3.connect(DB_PATH)
+    c.row_factory = sqlite3.Row
+    return c
+
+def init():
+    c = connect()
+    c.executescript(SCHEMA)
+    c.commit()
+    c.close()
+
+def get_setting(key, default=""):
+    c = connect()
+    row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    c.close()
+    return row["value"] if row is not None else default
+
+def set_setting(key, value):
+    c = connect()
+    c.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+              "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+              (key, str(value)))
+    c.commit()
+    c.close()
