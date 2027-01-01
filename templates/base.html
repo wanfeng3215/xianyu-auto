@@ -136,7 +136,7 @@ code.mono{font-family:Consolas,monospace;font-size:12.5px;background:#f8fafc;pad
     <div class="un">{{ me.username }}
       {% if me.is_admin %}<span class="tag admin" style="font-size:10px">管理员</span>{% else %}<span class="tag user" style="font-size:10px">用户</span>{% endif %}
     </div>
-    {% if me.expire_at %}<div style="margin-top:2px">到期 {{ me.expire_at[:10] }}</div>{% else %}<div style="margin-top:2px">永久有效</div>{% endif %}
+    {% if me.expire_at %}<div style="margin-top:2px">到期 {{ me.expire_at[:10] }}{% if me.days_left is not none %} · {% if me.days_left < 0 %}已过期{% else %}剩 <b style="color:#fcd34d">{{ me.days_left }}</b> 天{% endif %}{% endif %}</div>{% else %}<div style="margin-top:2px">永久有效</div>{% endif %}
     <form method="post" action="/logout" style="margin-top:8px"><button class="gray sm" style="width:100%">退出登录</button></form>
   </div>
 </aside>
