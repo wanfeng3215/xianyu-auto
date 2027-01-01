@@ -20,6 +20,8 @@ a:hover{text-decoration:underline}
 .layout{display:flex;min-height:100vh}
 aside{width:220px;background:var(--side);color:var(--side-txt);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;flex-shrink:0}
 aside .brand{padding:20px 20px 16px;font-size:17px;font-weight:700;color:#fff;display:flex;align-items:center;gap:8px}
+aside .owner{padding:0 20px 14px;font-size:11.5px;color:#fbbf24;letter-spacing:.04em;border-bottom:1px solid #1e293b}
+aside .owner b{color:#fcd34d;font-weight:600}
 aside .brand .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#6366f1,#0ea5e9);display:inline-flex;align-items:center;justify-content:center;font-size:15px}
 aside nav{padding:8px 12px;flex:1}
 aside nav .group{margin:14px 8px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#475569}
@@ -115,6 +117,7 @@ code.mono{font-family:Consolas,monospace;font-size:12.5px;background:#f8fafc;pad
 <div class="layout">
 <aside>
   <div class="brand"><span class="logo">🐟</span> 晚风闲鱼自动发货</div>
+  <div class="owner">🌙 项目拥有者 <b>晚风落入怀</b> & <b>思思</b></div>
   <nav>
     <a href="/" class="{{ 'on' if request.url.path == '/' }}">📦 订单</a>
     <a href="/products" class="{{ 'on' if request.url.path.startswith('/products') }}">🏷️ 商品</a>
