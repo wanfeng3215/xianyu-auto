@@ -4,7 +4,7 @@
 {% block content %}
 <div class="tablewrap">
 <table>
-<thead><tr><th>ID</th><th>用户名</th><th>激活卡密</th><th>设备码</th><th>到期</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead>
+<thead><tr><th>ID</th><th>用户名</th><th>激活卡密</th><th>设备码</th><th>到期</th><th>剩余</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead>
 <tbody>
 {% for u in users %}
 <tr>
@@ -13,6 +13,7 @@
   <td><code class="mono">{{ u.card_code }}</code></td>
   <td>{% if u.device_code %}<code class="mono" title="{{ u.device_code }}">{{ u.device_code[:16] }}…</code>{% else %}<span class="muted">未绑定</span>{% endif %}</td>
   <td class="muted">{{ u.expire_at[:16] if u.expire_at else '永久' }}</td>
+  <td>{% if u.days_left is none %}<span class="tag active">永久</span>{% elif u.days_left < 0 %}<span class="tag expired">已过期</span>{% elif u.days_left <= 7 %}<span class="tag failed">剩 {{ u.days_left }} 天</span>{% else %}<span class="tag unused">剩 {{ u.days_left }} 天</span>{% endif %}</td>
   <td>{% if u.status == 'active' %}{% if u.expired %}<span class="tag expired">已到期</span>{% else %}<span class="tag active">正常</span>{% endif %}{% else %}<span class="tag disabled">禁用</span>{% endif %}</td>
   <td class="muted">{{ u.created_at }}</td>
   <td style="white-space:nowrap">
@@ -28,7 +29,7 @@
   </td>
 </tr>
 {% else %}
-<tr><td colspan="8"><div class="empty"><div class="big">👥</div>还没有用户<br>先去「卡密」页生成一批卡密</div></td></tr>
+<tr><td colspan="9"><div class="empty"><div class="big">👥</div>还没有用户<br>先去「卡密」页生成一批卡密</div></td></tr>
 {% endfor %}
 </tbody>
 </table>
