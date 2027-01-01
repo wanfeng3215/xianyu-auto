@@ -10,7 +10,7 @@
 </div>
 <div class="tablewrap">
 <table>
-<thead><tr><th>时间</th><th>订单号</th><th>买家</th><th>商品标题</th><th>匹配商品</th>{% if me.is_admin %}<th>归属</th>{% endif %}<th>价格</th><th>发货内容</th><th>状态</th><th>操作</th></tr></thead>
+<thead><tr><th>时间</th><th>订单号</th><th>买家</th><th>商品标题</th><th>匹配商品</th>{% if me.is_admin %}<th>归属</th>{% endif %}<th>价格</th><th>发货内容</th><th>状态</th><th>闲鱼发货</th><th>操作</th></tr></thead>
 <tbody>
 {% for o in orders %}
 <tr>
@@ -23,9 +23,14 @@
   <td>{{ o.price }}</td>
   <td>{% if o.content_sent %}<code class="content">{{ o.content_sent }}</code>{% else %}-{% endif %}</td>
   <td><span class="tag {{ o.status }}">{{ {'new':'新单','sent':'已发货','manual':'手动发','failed':'缺货'}[o.status] }}</span></td>
+  <td>{% if o.shipped %}<span class="tag sent">✅ 已发货</span>{% else %}<span class="tag new">⏳ 未发货</span>{% endif %}</td>
   <td style="white-space:nowrap">
     {% if o.content_sent %}
     <form method="post" action="/orders/{{ o.id }}/resend" style="display:inline"><button class="sm gray">重发</button></form>
+    {% endif %}
+    {% if not o.shipped %}
+    <form method="post" action="/orders/{{ o.id }}/ship" style="display:inline"
+          onsubmit="this.querySelector('button').disabled=true"><button class="sm gray">确认发货</button></form>
     {% endif %}
     {% if o.status != 'sent' %}
     <form method="post" action="/orders/{{ o.id }}/mark" style="display:inline"><button class="sm gray">标手动</button></form>
@@ -33,7 +38,7 @@
   </td>
 </tr>
 {% else %}
-<tr><td colspan="10"><div class="empty"><div class="big">📭</div>还没有订单<br>{% if me.is_admin %}去「设置」填好 Cookie，worker 会自动拉单{% else %}管理员配好 Cookie 后，你建的商品来单会自动出现在这里{% endif %}</div></td></tr>
+<tr><td colspan="11"><div class="empty"><div class="big">📭</div>还没有订单<br>{% if me.is_admin %}去「设置」填好 Cookie，worker 会自动拉单{% else %}管理员配好 Cookie 后，你建的商品来单会自动出现在这里{% endif %}</div></td></tr>
 {% endfor %}
 </tbody>
 </table>
