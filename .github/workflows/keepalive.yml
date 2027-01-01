@@ -10,4 +10,4 @@ jobs:
     steps:
       - run: |
           curl -s -o /dev/null -w "status=%{http_code}\n" \
-            --max-time 60 "https://xianyu-auto.onrender.com/healthz"
+            --max-time 60 "xianyu-auto-1.onrender.com/healthz"
