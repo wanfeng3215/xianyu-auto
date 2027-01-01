@@ -44,7 +44,16 @@ def _now() -> str:
 
 
 ADMIN_ME = {"uid": 0, "username": ADMIN_USERNAME, "is_admin": True,
-            "status": "active", "expire_at": None}
+            "status": "active", "expire_at": None, "days_left": None}
+
+
+def _days_left(expire_at) -> int | None:
+    if not expire_at:
+        return None
+    try:
+        return (datetime.strptime(expire_at, "%Y-%m-%d %H:%M:%S") - datetime.now()).days
+    except ValueError:
+        return None
 
 
 def current_user(request: Request):
@@ -66,7 +75,8 @@ def current_user(request: Request):
     if u["expire_at"] and u["expire_at"] < _now():
         return None
     return {"uid": u["id"], "username": u["username"], "is_admin": False,
-            "status": u["status"], "expire_at": u["expire_at"]}
+            "status": u["status"], "expire_at": u["expire_at"],
+            "days_left": _days_left(u["expire_at"])}
 
 
 def me_of(request: Request):
@@ -275,6 +285,30 @@ async def mark_manual(request: Request, order_id: int):
     return RedirectResponse("/", status_code=303)
 
 
+@app.post("/orders/{order_id}/ship")
+async def order_confirm_ship(request: Request, order_id: int):
+    """手动确认发货：把闲鱼「待发货」订单确认成「已发货」。"""
+    me = me_of(request)
+    c = db.connect()
+    o = c.execute("SELECT o.*, COALESCE(p.owner_id,0) AS owner_id FROM orders o "
+                  "LEFT JOIN products p ON p.id=o.product_id WHERE o.id=?", (order_id,)).fetchone()
+    c.close()
+    if not o or not _order_visible(me, o):
+        raise HTTPException(404)
+    ok = False
+    try:
+        client = XianyuClient(_owner_cookie(o["owner_id"] or 0), db.get_setting("app_key"))
+        resp = client.confirm_ship(o["order_no"])
+        ok = any("SUCCESS" in r for r in (resp.get("ret") or []))
+    except Exception:
+        ok = False
+    if ok:
+        c = db.connect()
+        c.execute("UPDATE orders SET shipped=1 WHERE id=?", (order_id,))
+        c.commit(); c.close()
+    return RedirectResponse("/", status_code=303)
+
+
 # ---------- 商品 ----------
 @app.get("/products", response_class=HTMLResponse)
 async def products(request: Request):
@@ -440,7 +474,8 @@ async def users_page(request: Request):
     rows = c.execute("SELECT * FROM users ORDER BY id DESC").fetchall()
     c.close()
     now = _now()
-    ulist = [dict(r, expired=bool(r["expire_at"] and r["expire_at"] < now)) for r in rows]
+    ulist = [dict(r, expired=bool(r["expire_at"] and r["expire_at"] < now),
+                  days_left=_days_left(r["expire_at"])) for r in rows]
     return templates.TemplateResponse(request, "users.html", C(request, users=ulist, me=me))
 
 
