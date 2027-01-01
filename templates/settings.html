@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% block title %}设置 — 闲鱼自动发货{% endblock %}
+{% block pagetitle %}⚙️ 设置{% endblock %}
 {% block content %}
-<h2>设置</h2>
 <div class="card" style="max-width:700px">
-  <h3 style="margin-top:0">🐎 扫码登录（推荐）</h3>
+  <h3>🐎 扫码登录（推荐）</h3>
   <p class="muted">点按钮生成二维码，用手机闲鱼 App 扫码并确认，Cookie 自动填入下方。</p>
   <div id="qrBox" style="display:none;text-align:center;padding:16px 0">
     <div id="qrImg"></div>
     <p id="qrStatus" style="font-size:15px">等待扫码…</p>
   </div>
   <button type="button" id="qrBtn" onclick="qrStart()">生成二维码</button>
-  <span id="qrDone" style="display:none;color:#065f46;margin-left:12px">✅ 登录成功，Cookie 已自动保存（记得点下面的保存）</span>
+  <span id="qrDone" style="display:none;color:var(--ok);margin-left:12px">✅ 登录成功，Cookie 已自动保存（记得点下面的保存）</span>
 </div>
 <div class="card" style="max-width:700px">
-  <h3 style="margin-top:0">手动设置</h3>
+  <h3>手动设置</h3>
 <form method="post" action="/settings">
   <label>闲鱼 Cookie（浏览器登录 www.goofish.com → F12 → Application → Cookies → 复制整串）</label>
   <textarea name="cookie" style="min-height:150px">{{ s.cookie }}</textarea>
@@ -20,13 +21,10 @@
   <label>appKey（一般不用改，默认 12574478）</label>
   <input type="text" name="app_key" value="{{ s.app_key or '12574478' }}">
 
-  <label>后台密码（第一次设置后登录用；留空则不改）</label>
-  <input type="password" name="password_" placeholder="不设密码则后台不登录">
-
   <label>拉单间隔（秒，建议 ≥ 30，太频繁容易被风控）</label>
   <input type="number" name="poll_interval" value="{{ s.poll_interval or 60 }}" style="max-width:150px">
 
-  <div style="margin-top:20px">
+  <div class="row" style="margin-top:20px">
     <button type="submit">保存</button>
     <button type="button" class="gray" onclick="testConn(this)">测试 Cookie</button>
   </div>
@@ -41,7 +39,6 @@ async function testConn(btn){
   document.getElementById('testResult').textContent = j.slice(0, 2000);
   btn.disabled = false;
 }
-// ---- 扫码登录 ----
 let qrTimer = null;
 async function qrStart(){
   document.getElementById('qrImg').innerHTML = '<p class="muted">生成中…</p>';
@@ -65,7 +62,6 @@ function pollQr(){
       clearInterval(qrTimer);
       el.textContent = '✅ 登录成功！Cookie 已保存';
       document.getElementById('qrDone').style.display = 'inline';
-      // 把新 Cookie 同步到下方文本框
       const r2 = await fetch('/settings'); const html = await r2.text();
       const m = html.match(/name="cookie"[^>]*>([\s\S]*?)<\/textarea>/);
       if (m) document.querySelector('textarea[name=cookie]').value = m[1];
