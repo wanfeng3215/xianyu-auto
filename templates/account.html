@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}我的闲鱼账号 — 晚风闲鱼自动发货{% endblock %}
+{% block pagetitle %}🐟 我的闲鱼账号{% endblock %}
+{% block content %}
+<div class="card" style="max-width:700px">
+  <h3>绑定状态</h3>
+  {% if cookie %}
+  <p style="margin-bottom:6px"><span class="tag sent">✅ 已绑定</span> <span class="muted">你的订单会用这个账号自动拉取发货</span></p>
+  <code class="content" style="max-width:100%">{{ cookie[:80] }}…</code>
+  {% else %}
+  <p style="margin-bottom:0"><span class="tag new">⏳ 未绑定</span> <span class="muted">扫码或手动粘贴 Cookie 后，你的商品来单才会自动发货</span></p>
+  {% endif %}
+</div>
+
+<div class="card" style="max-width:700px">
+  <h3>🐎 扫码绑定（推荐）</h3>
+  <p class="muted">点按钮生成二维码，用<b>你要绑定那个闲鱼账号的手机</b>打开闲鱼 App 扫码并确认，Cookie 自动保存到本页。</p>
+  <div id="qrBox" style="display:none;text-align:center;padding:16px 0">
+    <div id="qrImg"></div>
+    <p id="qrStatus" style="font-size:15px">等待扫码…</p>
+  </div>
+  <button type="button" id="qrBtn" onclick="qrStart()">生成二维码</button>
+  <span id="qrDone" style="display:none;color:var(--ok);margin-left:12px">✅ 绑定成功！</span>
+</div>
+
+<div class="card" style="max-width:700px">
+  <h3>手动粘贴 Cookie</h3>
+  <form method="post" action="/account/cookie">
+    <label>闲鱼 Cookie（浏览器登录 www.goofish.com → F12 → Application → Cookies → 复制整串）</label>
+    <textarea name="cookie" style="min-height:150px">{{ cookie }}</textarea>
+    <div class="row" style="margin-top:20px">
+      <button type="submit">保存</button>
+      <button type="button" class="gray" onclick="testConn(this)">测试 Cookie</button>
+      {% if cookie %}<button type="button" class="red" onclick="location.href='/account/clear'">解绑</button>{% endif %}
+    </div>
+  </form>
+  <p class="muted" id="testResult" style="white-space:pre-wrap;word-break:break-all;margin-top:16px"></p>
+</div>
+
+<script>
+async function testConn(btn){
+  btn.disabled = true; document.getElementById('testResult').textContent = '请求中…';
+  const r = await fetch('/account/test', {method:'POST'});
+  const j = await r.text();
+  document.getElementById('testResult').textContent = j.slice(0, 2000);
+  btn.disabled = false;
+}
+async function qrStart(){
+  document.getElementById('qrImg').innerHTML = '<p class="muted">生成中…</p>';
+  document.getElementById('qrBox').style.display = 'block';
+  document.getElementById('qrStatus').textContent = '生成中…';
+  const r = await fetch('/api/qr/start', {method:'POST'});
+  const j = await r.json();
+  if (j.error){ document.getElementById('qrStatus').textContent = '出错: ' + j.error; return; }
+  document.getElementById('qrImg').innerHTML = j.svg;
+  document.getElementById('qrBtn').style.display = 'none';
+  pollQr();
+}
+function pollQr(){
+  setInterval(async () => {
+    const r = await fetch('/api/qr/poll');
+    const j = await r.json();
+    const el = document.getElementById('qrStatus');
+    if (j.status === 'waiting') el.textContent = '等待扫码…（用闲鱼 App 扫二维码）';
+    else if (j.status === 'scaned') el.textContent = '📱 已扫码，在手机上点确认';
+    else if (j.status === 'confirmed'){
+      el.textContent = '✅ 绑定成功！';
+      document.getElementById('qrDone').style.display = 'inline';
+      if (j.cookie){
+        await fetch('/account/cookie', {method:'POST',
+          headers: {'Content-Type':'application/x-www-form-urlencoded'},
+          body: 'cookie=' + encodeURIComponent(j.cookie)});
+        setTimeout(() => location.reload(), 1200);
+      }
+    }
+    else if (j.status === 'expired' || j.status === 'idle'){
+      el.textContent = '二维码过期了，重新点「生成二维码」';
+      document.getElementById('qrBtn').style.display = 'inline';
+    }
+    else if (j.status === 'error'){
+      el.textContent = '出错: ' + (j.message || '');
+      document.getElementById('qrBtn').style.display = 'inline';
+    }
+  }, 2000);
+}
+</script>
+{% endblock %}
