@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>商品</h2>
+<p><a class="btn" href="/products/new">+ 新建商品</a></p>
+<div class="card" style="padding:0;overflow:auto">
+<table>
+<tr><th>ID</th><th>备注名</th><th>匹配方式</th><th>类型</th><th>卡密库存</th><th>启用</th><th>操作</th></tr>
+{% for p in products %}
+<tr>
+  <td>{{ p.id }}</td>
+  <td>{{ p.title }}</td>
+  <td>{% if p.item_id %}商品ID: {{ p.item_id }}{% elif p.keyword %}关键词: {{ p.keyword }}{% else %}-{% endif %}</td>
+  <td>{{ '卡密' if p.ptype=='kami' else '固定内容' }}</td>
+  <td>{% if p.ptype=='kami' %}{{ p.stock }}{% else %}-{% endif %}</td>
+  <td>{{ '✅' if p.enabled else '❌' }}</td>
+  <td>
+    <a class="btn gray" href="/products/{{ p.id }}/kamis">卡密</a>
+    <a class="btn gray" href="/products/{{ p.id }}/edit">编辑</a>
+    <form method="post" action="/products/{{ p.id }}/delete" style="display:inline"
+          onsubmit="return confirm('删除商品和它的全部卡密？')"><button class="red">删</button></form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="7" class="muted" style="text-align:center;padding:40px">还没有商品</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endblock %}
