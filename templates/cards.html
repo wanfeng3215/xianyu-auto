@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}卡密管理 — 闲鱼自动发货{% endblock %}
+{% block pagetitle %}🎫 卡密管理{% endblock %}
+{% block content %}
+<div class="stat">
+  <div class="box"><div class="n" style="color:var(--pri)">{{ stat.get('unused',0) }}</div><div class="l">未使用</div></div>
+  <div class="box"><div class="n" style="color:var(--ok)">{{ stat.get('used',0) }}</div><div class="l">已激活</div></div>
+  <div class="box"><div class="n" style="color:var(--sub)">{{ stat.get('revoked',0) }}</div><div class="l">已作废</div></div>
+</div>
+
+{% if request.query_params.get('new') %}
+<div class="card">
+  <h3>✅ 本次生成</h3>
+  <textarea onclick="this.select()" style="min-height:80px">{{ request.query_params.get('new') }}</textarea>
+  <p class="muted" style="margin-bottom:0">点文本框全选复制，发给用户。</p>
+</div>
+{% endif %}
+
+<div class="card" style="max-width:640px">
+  <h3>生成卡密</h3>
+  <p class="muted" style="margin-top:0">用户拿卡密到「注册页」激活账号，卡密自动绑定设备。</p>
+  <form method="post" action="/cards/generate">
+    <div class="grid2">
+      <div>
+        <label>数量</label>
+        <input type="number" name="count" value="10" min="1" max="500">
+      </div>
+      <div>
+        <label>有效期（天，0=永久）</label>
+        <input type="number" name="days" value="30" min="0" max="3650">
+      </div>
+    </div>
+    <label>备注（这批卡密的用途，可选）</label>
+    <input type="text" name="note" placeholder="例如：闲鱼在售 19.9 元月卡">
+    <div style="margin-top:16px"><button type="submit">生成</button></div>
+  </form>
+</div>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>ID</th><th>卡密</th><th>有效期</th><th>备注</th><th>状态</th><th>使用者</th><th>激活时间</th><th>操作</th></tr></thead>
+<tbody>
+{% for cd in cards %}
+<tr>
+  <td class="muted">#{{ cd.id }}</td>
+  <td><code class="mono">{{ cd.code }}</code></td>
+  <td class="muted">{% if cd.days > 0 %}{{ cd.days }} 天{% else %}永久{% endif %}</td>
+  <td class="muted">{{ cd.note or '-' }}</td>
+  <td><span class="tag {{ 'used' if cd.status=='used' else ('revoked' if cd.status=='revoked' else 'unused') }}">{{ {'unused':'未使用','used':'已激活','revoked':'已作废'}[cd.status] }}</span></td>
+  <td>{{ cd.used_username or '-' }}</td>
+  <td class="muted">{{ cd.used_at or '-' }}</td>
+  <td style="white-space:nowrap">
+    {% if cd.status == 'unused' %}
+    <form method="post" action="/cards/{{ cd.id }}/revoke" style="display:inline"><button class="sm gray">作废</button></form>
+    {% endif %}
+    <form method="post" action="/cards/{{ cd.id }}/delete" style="display:inline"
+          onsubmit="return confirm('删除这条卡密？')"><button class="red sm">删</button></form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="8"><div class="empty"><div class="big">🎫</div>还没有卡密，用上面的表单生成一批</div></td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endblock %}
