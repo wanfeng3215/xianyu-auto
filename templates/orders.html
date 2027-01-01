@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>订单</h2>
+<div class="card" style="padding:0;overflow:auto">
+<table>
+<tr><th>时间</th><th>订单号</th><th>买家</th><th>商品标题</th><th>匹配商品</th><th>价格</th><th>发货内容</th><th>状态</th><th>操作</th></tr>
+{% for o in orders %}
+<tr>
+  <td class="muted">{{ o.created_at }}</td>
+  <td class="muted">{{ o.order_no }}</td>
+  <td>{{ o.buyer_nick }}</td>
+  <td>{{ o.item_title }}</td>
+  <td>{% if o.product_title %}{{ o.product_title }}{% else %}<span class="muted">未匹配</span>{% endif %}</td>
+  <td>{{ o.price }}</td>
+  <td>{% if o.content_sent %}<code class="content">{{ o.content_sent }}</code>{% else %}-{% endif %}</td>
+  <td><span class="tag {{ o.status }}">{{ {'new':'新单','sent':'已发货','manual':'手动发','failed':'缺货'}[o.status] }}</span></td>
+  <td>
+    {% if o.content_sent %}
+    <form method="post" action="/orders/{{ o.id }}/resend" style="display:inline"><button>重发</button></form>
+    {% endif %}
+    {% if o.status != 'sent' %}
+    <form method="post" action="/orders/{{ o.id }}/mark" style="display:inline"><button class="gray">标手动</button></form>
+    {% endif %}
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="9" class="muted" style="text-align:center;padding:40px">还没有订单。去「设置」填好 Cookie，等 worker 拉单。</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endblock %}
