@@ -1,10 +1,14 @@
 {% extends "base.html" %}
-{% block title %}注册 — 闲鱼自动发货{% endblock %}
+{% block title %}注册 — 晚风闲鱼自动发货{% endblock %}
 {% block content %}
 <div class="auth-card">
   <div class="logo">🎫</div>
   <h2>卡密注册</h2>
   <div class="sub">输入激活卡密开通账号，卡密自动绑定当前设备</div>
+  <div class="qqbox">
+    <div class="t">🛒 没有卡密？</div>
+    <a href="https://wpa.qq.com/msgrd?v=3&uin=63127841&site=qq&menu=yes" target="_blank" rel="noopener">🐧 联系 QQ 购买 <span class="num">63127841</span></a>
+  </div>
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/register">
     <label>用户名</label>
