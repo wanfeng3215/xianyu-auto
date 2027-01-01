@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% block title %}{{ '编辑商品' if product else '新建商品' }} — 闲鱼自动发货{% endblock %}
+{% block pagetitle %}{{ '✏️ 编辑商品' if product else '➕ 新建商品' }}{% endblock %}
 {% block content %}
-<h2>{{ '编辑商品' if product else '新建商品' }}</h2>
-<div class="card" style="max-width:600px">
+<div class="card" style="max-width:640px">
 <form method="post" action="{{ '/products/%d/edit'|format(product.id) if product else '/products/new' }}">
   <label>备注名（自己认的，随便写）</label>
   <input type="text" name="title" value="{{ product.title if product else '' }}">
@@ -15,13 +16,13 @@
   <label>发货类型</label>
   <select name="ptype">
     <option value="kami" {{ 'selected' if product and product.ptype=='kami' }}>卡密（发库存里的一条，发完扣掉）</option>
-    <option value="fixed" {{ 'selected' if product and product.ptype=='fixed' }}>固定内容（每次都发一样的）</option>
+    <option value="fixed" {{ 'selected' if product and (product.ptype=='fixed' or not product) }}>固定内容（每次都发一样的）</option>
   </select>
 
   <label>固定内容（类型选「固定内容」时填）</label>
   <textarea name="content">{{ product.content if product else '' }}</textarea>
 
-  {% if product %}
+  {% if product and product.enabled is defined %}
   <label>启用</label>
   <select name="enabled">
     <option value="1" {{ 'selected' if product.enabled }}>启用</option>
@@ -29,8 +30,20 @@
   </select>
   {% endif %}
 
-  <div style="margin-top:20px"><button type="submit">保存</button>
-  <a class="btn gray" href="/products">取消</a></div>
+  {% if me.is_admin %}
+  <label>归属（这个商品属于谁；用户只见自己的）</label>
+  <select name="owner_id">
+    <option value="0" {{ 'selected' if product and product.owner_id == 0 }}>管理员</option>
+    {% for u in users %}
+    <option value="{{ u.id }}" {{ 'selected' if product and product.owner_id == u.id }}>用户：{{ u.username }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+
+  <div class="row" style="margin-top:22px">
+    <button type="submit">保存</button>
+    <a class="btn gray" href="/products">取消</a>
+  </div>
 </form>
 </div>
 {% endblock %}
