@@ -7,6 +7,15 @@
   {% if cookie %}
   <p style="margin-bottom:6px"><span class="tag sent">✅ 已绑定</span> <span class="muted">你的订单会用这个账号自动拉取发货</span></p>
   <code class="content" style="max-width:100%">{{ cookie[:80] }}…</code>
+  <div class="row" style="margin-top:14px">
+    <form method="post" action="/account/cookie">
+      <input type="hidden" name="cookie" value="">
+      <button type="button" class="red" onclick="if(confirm('解除绑定闲鱼账号？解绑后自动发货会停止。')){this.closest('form').submit();}">🔗 解除绑定闲鱼账号</button>
+    </form>
+    <form method="post" action="/logout">
+      <button type="button" class="gray" onclick="if(confirm('退出登录？')){this.closest('form').submit();}">🚪 退出登录</button>
+    </form>
+  </div>
   {% else %}
   <p style="margin-bottom:0"><span class="tag new">⏳ 未绑定</span> <span class="muted">扫码或手动粘贴 Cookie 后，你的商品来单才会自动发货</span></p>
   {% endif %}
@@ -31,7 +40,6 @@
     <div class="row" style="margin-top:20px">
       <button type="submit">保存</button>
       <button type="button" class="gray" onclick="testConn(this)">测试 Cookie</button>
-      {% if cookie %}<button type="button" class="red" onclick="location.href='/account/clear'">解绑</button>{% endif %}
     </div>
   </form>
   <p class="muted" id="testResult" style="white-space:pre-wrap;word-break:break-all;margin-top:16px"></p>
