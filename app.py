@@ -135,7 +135,7 @@ async def login(request: Request, username: str = Form(""), pw: str = Form(""),
     username = username.strip()
     # 管理员
     if username == ADMIN_USERNAME and pw == ADMIN_PASSWORD:
-        resp = RedirectResponse("/")
+        resp = RedirectResponse("/", status_code=303)
         return set_sid(resp, 0)
     c = db.connect()
     u = c.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
@@ -159,7 +159,7 @@ async def login(request: Request, username: str = Form(""), pw: str = Form(""),
         c = db.connect()
         c.execute("UPDATE users SET device_code=? WHERE id=?", (device, u["id"]))
         c.commit(); c.close()
-    resp = RedirectResponse("/")
+    resp = RedirectResponse("/", status_code=303)
     return set_sid(resp, u["id"])
 
 
@@ -212,7 +212,7 @@ async def register(request: Request, username: str = Form(""), pw: str = Form(""
 
 @app.post("/logout")
 async def logout():
-    resp = RedirectResponse("/login")
+    resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie("sid")
     return resp
 
