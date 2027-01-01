@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}用户管理 — 闲鱼自动发货{% endblock %}
+{% block pagetitle %}👥 用户管理{% endblock %}
+{% block content %}
+<div class="tablewrap">
+<table>
+<thead><tr><th>ID</th><th>用户名</th><th>激活卡密</th><th>设备码</th><th>到期</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead>
+<tbody>
+{% for u in users %}
+<tr>
+  <td class="muted">#{{ u.id }}</td>
+  <td style="font-weight:600">{{ u.username }}</td>
+  <td><code class="mono">{{ u.card_code }}</code></td>
+  <td>{% if u.device_code %}<code class="mono" title="{{ u.device_code }}">{{ u.device_code[:16] }}…</code>{% else %}<span class="muted">未绑定</span>{% endif %}</td>
+  <td class="muted">{{ u.expire_at[:16] if u.expire_at else '永久' }}</td>
+  <td>{% if u.status == 'active' %}{% if u.expired %}<span class="tag expired">已到期</span>{% else %}<span class="tag active">正常</span>{% endif %}{% else %}<span class="tag disabled">禁用</span>{% endif %}</td>
+  <td class="muted">{{ u.created_at }}</td>
+  <td style="white-space:nowrap">
+    <form method="post" action="/users/{{ u.id }}/extend" style="display:inline">
+      <input type="number" name="days" value="30" min="1" style="width:64px;padding:4px 6px" title="续费天数">
+      <button class="sm gray" title="按天数续费">续费</button>
+    </form>
+    <form method="post" action="/users/{{ u.id }}/unbind" style="display:inline"
+          onsubmit="return confirm('解绑设备码？用户下次登录自动绑定新设备。')"><button class="sm gray">解绑设备</button></form>
+    <form method="post" action="/users/{{ u.id }}/toggle" style="display:inline"><button class="sm gray">{{ '禁用' if u.status=='active' else '启用' }}</button></form>
+    <form method="post" action="/users/{{ u.id }}/delete" style="display:inline"
+          onsubmit="return confirm('删除用户 {{ u.username }}？')"><button class="red sm">删</button></form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="8"><div class="empty"><div class="big">👥</div>还没有用户<br>先去「卡密」页生成一批卡密</div></td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endblock %}
