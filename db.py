@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS orders (
   product_id   INTEGER,
   content_sent TEXT,
   status       TEXT NOT NULL DEFAULT 'new',  -- new | sent | manual | failed
+  shipped      INTEGER NOT NULL DEFAULT 0,   -- 闲鱼订单已确认发货
   raw          TEXT,
   created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at   TEXT
@@ -84,6 +85,10 @@ def init():
     ucols = [r["name"] for r in c.execute("PRAGMA table_info(users)").fetchall()]
     if "xy_cookie" not in ucols:
         c.execute("ALTER TABLE users ADD COLUMN xy_cookie TEXT NOT NULL DEFAULT ''")
+    # 老库迁移：orders 加 shipped（闲鱼订单是否已确认发货）
+    ocols = [r["name"] for r in c.execute("PRAGMA table_info(orders)").fetchall()]
+    if "shipped" not in ocols:
+        c.execute("ALTER TABLE orders ADD COLUMN shipped INTEGER NOT NULL DEFAULT 0")
     c.commit()
     c.close()
 
