@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>闲鱼自动发货</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #333; }
+  header { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 24px; }
+  header a { color: #d1d5db; text-decoration: none; }
+  header a.brand { color: #fff; font-weight: bold; font-size: 17px; }
+  main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 14px; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+  th { background: #fafafa; }
+  .card { background: #fff; padding: 20px; border-radius: 8px; margin-bottom: 20px; }
+  input[type=text], input[type=password], input[type=number], textarea, select {
+    width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;
+  }
+  textarea { font-family: Consolas, monospace; min-height: 100px; }
+  button, .btn { display: inline-block; background: #2563eb; color: #fff; border: none; border-radius: 6px;
+    padding: 8px 16px; font-size: 14px; cursor: pointer; text-decoration: none; }
+  button.gray, .btn.gray { background: #6b7280; }
+  button.red { background: #dc2626; }
+  .tag { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+  .tag.sent { background: #d1fae5; color: #065f46; }
+  .tag.new { background: #fef3c7; color: #92400e; }
+  .tag.manual { background: #e0e7ff; color: #3730a3; }
+  .tag.failed { background: #fee2e2; color: #991b1b; }
+  .muted { color: #9ca3af; font-size: 13px; }
+  label { display: block; margin: 12px 0 4px; font-size: 14px; color: #555; }
+  h2 { margin-top: 0; }
+  code.content { white-space: pre-wrap; word-break: break-all; background: #f9fafb; padding: 6px; display: block; border-radius: 4px; max-width: 320px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">🐟 闲鱼自动发货</a>
+  <a href="/">订单</a>
+  <a href="/products">商品</a>
+  <a href="/settings">设置</a>
+</header>
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>
