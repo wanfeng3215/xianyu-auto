@@ -157,7 +157,8 @@ def poll(scope: str) -> dict:
             _states.pop(scope, None)
             return {"status": "error", "message": "风控验证: " + pwst["err"]}
         if pwst.get("png"):
-            return {"status": "face", "png": pwst["png"]}
+            return {"status": "face", "png": pwst["png"],
+                    "probe": pwst.get("probe", "")}
         return {"status": "face", "png": None,
                 "stage": pwst.get("stage", "starting"),
                 "shots": pwst.get("shots", 0),
@@ -236,11 +237,20 @@ def _jar_debug(client: httpx.Client, resp_cookies: dict, d: dict) -> str:
             f" | dkeys:{','.join(sorted(d.keys())[:16])}")
 
 
-def _capture_qr_png(page) -> str:
-    """截取验证页上最大的近似正方形 canvas/img/svg（带白边静区）→ data URL。"""
+def _capture_qr_png(page):
+    """截取验证页上最大的近似正方形 canvas/img/svg（带白边静区）→ data URL。
+    找不到就退化为整屏截图。返回 (data_url, 诊断串)。"""
     best = None
+    n_c = n_i = n_s = 0
     for h in page.query_selector_all("canvas, img, svg"):
         try:
+            tag = (h.evaluate("el => el.tagName") or "").upper()
+            if tag == "CANVAS":
+                n_c += 1
+            elif tag == "IMG":
+                n_i += 1
+            else:
+                n_s += 1
             if not h.is_visible():
                 continue
             box = h.bounding_box()
@@ -253,8 +263,12 @@ def _capture_qr_png(page) -> str:
                 best = (w * hh, box)
         except Exception:
             continue
+    info = (f"canv={n_c} img={n_i} svg={n_s}"
+            f" title={(page.title() or '')[:30]}"
+            f" url={page.url[:70]}")
     if not best:
-        return None
+        shot = page.screenshot()
+        return "data:image/png;base64," + base64.b64encode(shot).decode(), info
     b = best[1]
     vp = page.viewport_size or {"width": 540, "height": 960}
     pad = 16
@@ -264,7 +278,7 @@ def _capture_qr_png(page) -> str:
             "width": min(b["width"] + 2 * pad, vp["width"] - x),
             "height": min(b["height"] + 2 * pad, vp["height"] - y)}
     shot = page.screenshot(clip=clip)
-    return "data:image/png;base64," + base64.b64encode(shot).decode()
+    return ("data:image/png;base64," + base64.b64encode(shot).decode(), info)
 
 
 def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
@@ -331,12 +345,11 @@ def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
                 if time.time() - last_shot > 4:
                     last_shot = time.time()
                     try:
-                        png = _capture_qr_png(page)
-                        if png:
-                            pwst["png"] = png
-                            shots += 1
+                        png, info = _capture_qr_png(page)
+                        pwst["png"] = png
+                        pwst["probe"] = info
+                        shots += 1
                         pwst["shots"] = shots
-                        pwst["url"] = page.url[:100]
                     except Exception as e:
                         pwst["cap_err"] = str(e)[:100]
                 time.sleep(1.5)
