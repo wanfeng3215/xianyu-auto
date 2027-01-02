@@ -10,10 +10,13 @@
 
 多会话：_states[scope]，scope = "admin" 或 "u<uid>"。
 """
+import base64
 import hashlib
 import json
 import random
 import re
+import shutil
+import threading
 import time
 
 import httpx
@@ -144,7 +147,20 @@ def poll(scope: str) -> dict:
         _states.pop(scope, None)
         return {"status": "expired"}
 
-    # ---- 风控人脸验证进行中：轮询 check.do ----
+    # ---- 风控验证走无头浏览器：读线程结果 ----
+    if st.get("pw_started"):
+        pwst = st.get("pw") or {}
+        if pwst.get("cookie"):
+            _states.pop(scope, None)
+            return {"status": "confirmed", "cookie": pwst["cookie"]}
+        if pwst.get("err"):
+            _states.pop(scope, None)
+            return {"status": "error", "message": "风控验证: " + pwst["err"]}
+        if pwst.get("png"):
+            return {"status": "face", "png": pwst["png"]}
+        return {"status": "face", "png": None}
+
+    # ---- 风控人脸验证进行中（纯 HTTP 链）：轮询 check.do ----
     face = st.get("face")
     if face:
         return _face_poll(scope, st)
@@ -179,7 +195,13 @@ def poll(scope: str) -> dict:
                 st["face"] = face
                 return {"status": "face", "svg": face["svg"]}
             except Exception as e:
-                st["face_err"] = str(e)[:260]   # 记下来，兜底报错里带出去
+                st["face_err"] = str(e)[:200]
+            # 纯 HTTP 抠不动（页面是 JS 渲染的）→ 无头浏览器打开验证页
+            if not st.get("pw_started"):
+                st["pw_started"] = True
+                st["pw"] = {"stage": "starting", "png": None, "cookie": None, "err": None}
+                _face_browser(scope, st, iframe_url)
+                return {"status": "face", "png": None}
         # 把确认响应的 cookie 合并进 client jar（httpx 的 jar 有时收不全）
         for name, val in resp_cookies.items():
             try:
@@ -209,6 +231,121 @@ def _jar_debug(client: httpx.Client, resp_cookies: dict, d: dict) -> str:
     return (f"jar:{','.join(names[:24]) or '(空)'}"
             f" | resp:{','.join(sorted(resp_cookies)) or '(空)'}"
             f" | dkeys:{','.join(sorted(d.keys())[:16])}")
+
+
+def _capture_qr_png(page) -> str:
+    """截取验证页上最大的近似正方形 canvas/img/svg（带白边静区）→ data URL。"""
+    best = None
+    for h in page.query_selector_all("canvas, img, svg"):
+        try:
+            if not h.is_visible():
+                continue
+            box = h.bounding_box()
+            if not box:
+                continue
+            w, hh = box["width"], box["height"]
+            if w < 80 or hh < 80 or abs(w - hh) / max(w, hh) > 0.25:
+                continue
+            if best is None or w * hh > best[0]:
+                best = (w * hh, box)
+        except Exception:
+            continue
+    if not best:
+        return None
+    b = best[1]
+    vp = page.viewport_size or {"width": 540, "height": 960}
+    pad = 16
+    x = max(0, b["x"] - pad)
+    y = max(0, b["y"] - pad)
+    clip = {"x": x, "y": y,
+            "width": min(b["width"] + 2 * pad, vp["width"] - x),
+            "height": min(b["height"] + 2 * pad, vp["height"] - y)}
+    shot = page.screenshot(clip=clip)
+    return "data:image/png;base64," + base64.b64encode(shot).decode()
+
+
+def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
+    """无头 Chromium 打开风控验证页：页面自己渲染人脸码 → 手机刷脸 →
+    页面自己写 unb → 线程收 Cookie。轻量内存参数（Render 免费档 512MB）。"""
+    def run():
+        pwst = st.get("pw") or {}
+        browser = ctx = p = None
+        try:
+            from playwright.sync_api import sync_playwright
+            p = sync_playwright().start()
+            exe = shutil.which("chromium") or shutil.which("chromium-browser") \
+                or "/usr/bin/chromium"
+            browser = p.chromium.launch(
+                headless=True, executable_path=exe,
+                args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
+                      "--disable-features=IsolateOrigins,site-per-process",
+                      "--renderer-process-limit=2", "--disable-extensions",
+                      "--disable-background-networking", "--mute-audio",
+                      "--js-flags=--max-old-space-size=256", "--lang=zh-CN"])
+            ctx = browser.new_context(viewport={"width": 540, "height": 960},
+                                      locale="zh-CN", user_agent=UA)
+            seed = []
+            for c in st["client"].cookies.jar:
+                dom = (c.domain or "").lstrip(".")
+                if any(x in dom for x in ("taobao.com", "goofish.com")):
+                    seed.append({"name": c.name, "value": c.value,
+                                 "domain": dom, "path": "/"})
+            if seed:
+                try:
+                    ctx.add_cookies(seed)
+                except Exception:
+                    pass
+            page = ctx.new_page()
+            page.goto(iframe_url, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_timeout(2500)
+            pwst["stage"] = "verifying"
+            deadline = time.time() + 280
+            last_shot = 0.0
+            while time.time() < deadline:
+                cookies = ctx.cookies()
+                if any(c["name"] == "unb" and c["value"] for c in cookies):
+                    try:   # 补收 goofish 域会话 cookie
+                        probe = ctx.new_page()
+                        probe.goto("https://www.goofish.com/im",
+                                   wait_until="domcontentloaded", timeout=30000)
+                        probe.wait_for_timeout(3000)
+                        probe.close()
+                    except Exception:
+                        pass
+                    cookies = ctx.cookies()
+                    parts = [f"{c['name']}={c['value']}" for c in cookies
+                             if any(x in (c.get("domain") or "")
+                                    for x in ("taobao.com", "goofish.com"))]
+                    cookie = "; ".join(parts)
+                    if "unb" in cookie:
+                        pwst["cookie"] = cookie
+                    else:
+                        pwst["err"] = "unb appeared but jar merge lost it"
+                    break
+                if time.time() - last_shot > 4:
+                    last_shot = time.time()
+                    try:
+                        pwst["png"] = _capture_qr_png(page)
+                    except Exception:
+                        pass
+                time.sleep(1.5)
+            else:
+                pwst["err"] = "验证页 280 秒内没等到 unb"
+        except Exception as e:
+            pwst["err"] = f"{type(e).__name__}: {str(e)[:180]}"
+        finally:
+            try:
+                if browser:
+                    browser.close()
+            except Exception:
+                pass
+            try:
+                if p:
+                    p.stop()
+            except Exception:
+                pass
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _face_start(client: httpx.Client, iframe_url: str) -> dict:
