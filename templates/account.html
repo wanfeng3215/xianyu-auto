@@ -103,7 +103,11 @@ function pollQr(){
     else if (j.status === 'scaned') el.textContent = '📱 已扫码，在手机上点确认';
     else if (j.status === 'face'){
       if (j.svg) document.getElementById('qrImg').innerHTML = j.svg;
-      el.textContent = '🧑 风控验证：请用刚才扫码的手机完成人脸验证';
+      else if (j.png) document.getElementById('qrImg').innerHTML =
+        '<img src="'+j.png+'" style="max-width:100%;max-height:100%;display:block;margin:auto"/>';
+      el.textContent = (j.svg || j.png)
+        ? '🧑 风控验证：用刚才扫码的手机扫屏幕上的二维码，完成人脸验证'
+        : '🧑 平台风控验证，正在准备…（稍等几秒）';
     }
     else if (j.status === 'confirmed'){
       el.textContent = '✅ 绑定成功！';
