@@ -7,6 +7,17 @@
   <div class="sub">登录你的账号</div>
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
   {% if msg %}<div class="success">{{ msg }}</div>{% endif %}
+  {% if expired %}
+  <div class="alert" style="background:#fffbeb;border-color:#fcd34d;color:#92400e">⏳ 你的卡密已到期，暂时无法登录。续购新卡密后重新注册即可：</div>
+  <div class="pricebox">
+    <div class="ttl">💰 卡密价格</div>
+    <table>
+      <tr><td>1 天</td><td class="p">0.5 元</td><td>1 个月</td><td class="p">3 元</td></tr>
+      <tr><td>1 年</td><td class="p">8 元</td><td>永久</td><td class="p">20 元</td></tr>
+    </table>
+    <div class="buy">🛒 购买联系 QQ <b>63127841</b></div>
+  </div>
+  {% endif %}
   <form method="post" action="/login">
     <label>用户名</label>
     <input type="text" name="username" autofocus autocomplete="username">
