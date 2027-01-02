@@ -178,8 +178,8 @@ def poll(scope: str) -> dict:
                 face = _face_start(client, iframe_url)
                 st["face"] = face
                 return {"status": "face", "svg": face["svg"]}
-            except Exception:
-                pass  # 验证链没走通就退回普通完成流程
+            except Exception as e:
+                st["face_err"] = str(e)[:260]   # 记下来，兜底报错里带出去
         # 把确认响应的 cookie 合并进 client jar（httpx 的 jar 有时收不全）
         for name, val in resp_cookies.items():
             try:
@@ -190,8 +190,11 @@ def poll(scope: str) -> dict:
         _states.pop(scope, None)
         if cookie:
             return {"status": "confirmed", "cookie": cookie}
-        return {"status": "error",
-                "message": "确认后没换到 Cookie，重试一次。诊断 → " + dbg}
+        face_err = st.get("face_err", "")
+        msg = "确认后没换到 Cookie，重试一次。诊断 → " + dbg
+        if face_err:
+            msg += " | face → " + face_err
+        return {"status": "error", "message": msg}
     if status in ("EXPIRED", "CANCELED"):
         _states.pop(scope, None)
         return {"status": "expired"}
@@ -215,22 +218,35 @@ def _face_start(client: httpx.Client, iframe_url: str) -> dict:
     html = r.text
     m = re.search(r"htoken=([A-Za-z0-9_\-]+)", html)
     if not m:
-        raise ValueError("人脸验证：没提到 htoken")
+        raise ValueError(f"face@1htoken url={r.url} | {html[:180]}")
     htoken = m.group(1)
     m2 = re.search(
         r'window\.location\.href\s*=\s*"(https://[^"]*?/iv/mini/verify_modes\.htm\?[^"]*)"',
         html)
     if not m2:
-        raise ValueError("人脸验证：没提到 verify_modes 链接")
+        # 宽松一点的备选
+        m2 = re.search(r'(https://[^"\'\s]+?/iv/mini/verify_modes\.htm\?[^"\'\s]+)', html)
+    if not m2:
+        raise ValueError(f"face@2modes htoken={htoken[:12]} | {html[:180]}")
     vm_url = m2.group(1)
     if vm_url.endswith("_umidfg="):
         vm_url += "1"
     r2 = client.get(vm_url)             # 302 落到 identity_verify.htm
-    m3 = re.search(r'new\s+Qrcode\(\{\s*text:\s*"([^"]+)"', r2.text)
-    if not m3:
-        raise ValueError("人脸验证：没提到人脸二维码")
-    content = m3.group(1)
-    svg = segno.make(content, error="M").svg_inline(scale=6)
+    id_html = r2.text
+    # 人脸二维码内容：兼容多种页面写法
+    face_qr = None
+    for pat in (r'new\s+Qrcode\(\{\s*text:\s*"([^"]+)"',
+                r"new\s+Qrcode\(\{\s*text:\s*'([^']+)'",
+                r'text:\s*"([^"]{20,})"',
+                r'faceQr[^:]*:\s*"([^"]+)"',
+                r'(https://[^"\'\s]+(?:qrCode|qrcode|face)[^"\'\s]*)'):
+        mm = re.search(pat, id_html, re.IGNORECASE)
+        if mm:
+            face_qr = mm.group(1)
+            break
+    if not face_qr:
+        raise ValueError(f"face@3qr url={r2.url} | {id_html[:200]}")
+    svg = segno.make(face_qr, error="M").svg_inline(scale=6)
     check_headers = {
         "User-Agent": UA,
         "Accept": "application/json, text/javascript, */*; q=0.01",
