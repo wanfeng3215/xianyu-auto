@@ -24,6 +24,7 @@ SALT = "xianyu-auto-salt"
 
 ADMIN_USERNAME = "63127841"
 ADMIN_PASSWORD = "zhouchenhao3"
+PRICES = "0.5元/天 · 3元/月 · 8元/年 · 20元永久"
 
 
 # ---------- 账号体系 ----------
@@ -124,14 +125,39 @@ app = FastAPI(lifespan=lifespan)
 PUBLIC_PREFIXES = ("/login", "/register", "/logout", "/healthz")
 
 
+def _sid_block_reason(request: Request) -> str:
+    """sid 签名有效但被拦截时的原因：expired / disabled / ""。"""
+    sid = request.cookies.get("sid", "")
+    if "." not in sid:
+        return ""
+    uid_s, sig = sid.rsplit(".", 1)
+    if not uid_s.isdigit() or not hmac.compare_digest(sig, _sid_sig(int(uid_s))):
+        return ""
+    uid = int(uid_s)
+    if uid == 0:
+        return ""
+    c = db.connect()
+    u = c.execute("SELECT status, expire_at FROM users WHERE id=?", (uid,)).fetchone()
+    c.close()
+    if not u:
+        return ""
+    if u["status"] != "active":
+        return "disabled"
+    if u["expire_at"] and u["expire_at"] < _now():
+        return "expired"
+    return ""
+
+
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
     p = request.url.path
-    if p.startswith(PUBLIC_PREFIXES) or not current_user(request):
-        if p.startswith(PUBLIC_PREFIXES) or p == "/healthz":
-            return await call_next(request)
-        return RedirectResponse("/login")
-    return await call_next(request)
+    if p.startswith(PUBLIC_PREFIXES) or p == "/healthz":
+        return await call_next(request)
+    if current_user(request):
+        return await call_next(request)
+    reason = _sid_block_reason(request)
+    target = "/login?expired=1" if reason == "expired" else "/login"
+    return RedirectResponse(target)
 
 
 @app.get("/healthz")
@@ -145,7 +171,8 @@ async def login_page(request: Request, msg: str = ""):
     return templates.TemplateResponse(request, "login.html",
                                       C(request, chrome=False,
                                         error=request.query_params.get("error", ""),
-                                        msg=msg))
+                                        msg=msg,
+                                        expired=request.query_params.get("expired", "")))
 
 
 @app.post("/login")
@@ -167,7 +194,8 @@ async def login(request: Request, username: str = Form(""), pw: str = Form(""),
                                           C(request, chrome=False, error="账号已被禁用"), status_code=401)
     if u["expire_at"] and u["expire_at"] < _now():
         return templates.TemplateResponse(request, "login.html",
-                                          C(request, chrome=False, error="账号已到期，请联系管理员续费"), status_code=401)
+                                          C(request, chrome=False, expired=True),
+                                          status_code=401)
     # 设备绑定：登录设备必须和注册时一致（空则自动绑定）
     if u["device_code"] and device and u["device_code"] != device:
         return templates.TemplateResponse(request, "login.html",
@@ -662,6 +690,40 @@ async def account_test(request: Request):
         return JSONResponse(resp)
     except Exception as e:
         return JSONResponse({"error": str(e)})
+
+
+@app.get("/account/items")
+async def account_items(request: Request):
+    """拉当前登录者闲鱼账号「我发布的」商品列表。"""
+    me = me_of(request)
+    cookie = db.get_setting("cookie") if me["is_admin"] else _owner_cookie(me["uid"])
+    try:
+        client = XianyuClient(cookie, db.get_setting("app_key"))
+        items = client.my_items()
+        return JSONResponse({"items": items})
+    except Exception as e:
+        return JSONResponse({"error": str(e)})
+
+
+@app.post("/account/items/bind")
+async def account_item_bind(request: Request, item_id: str = Form(""), title: str = Form("")):
+    """把闲鱼商品绑定为平台的自动发货商品（同商品已绑过就直接跳过去）。"""
+    me = me_of(request)
+    if not item_id:
+        raise HTTPException(400)
+    c = db.connect()
+    existing = c.execute("SELECT id FROM products WHERE owner_id=? AND item_id=?",
+                         (me["uid"], item_id)).fetchone()
+    if existing:
+        pid = existing["id"]
+    else:
+        cur = c.execute(
+            "INSERT INTO products(title,item_id,keyword,ptype,content,owner_id) "
+            "VALUES(?,?,?,?,?,?)",
+            (title[:60] or f"商品{item_id}", item_id, "", "kami", "", me["uid"]))
+        pid = cur.lastrowid
+    c.commit(); c.close()
+    return RedirectResponse(f"/products/{pid}/kamis", status_code=303)
 
 
 if __name__ == "__main__":
