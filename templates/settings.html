@@ -65,7 +65,8 @@ function pollQr(){
       el.textContent = (j.svg || j.png)
         ? '🧑 风控验证：用刚才扫码的手机扫屏幕上的二维码，完成人脸验证'
         : '🧑 风控验证准备中…（' + (j.stage || 'starting')
-          + ' · 截图' + (j.shots || 0) + '张' + (j.cap_err ? ' · ' + j.cap_err : '') + '）';
+          + ' · 截图' + (j.shots || 0) + '张' + (j.cap_err ? ' · ' + j.cap_err : '') + '）'
+          + (j.probe ? ' · ' + j.probe : '');
     }
     else if (j.status === 'confirmed'){
       clearInterval(qrTimer);
