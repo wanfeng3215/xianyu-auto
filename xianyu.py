@@ -98,6 +98,12 @@ class XianyuClient:
         }
         return self.call("mtop.taobao.idle.message.send", "1.0", data)
 
+    # ---- 我发布的商品列表 ----
+    def my_items(self, page_size: int = 50, page: int = 1) -> list[dict]:
+        resp = self.call("mtop.idle.web.xyh.item.list", "1.0",
+                         {"pageSize": page_size, "pageNumber": page})
+        return parse_item_list(resp)
+
     # ---- 确认发货（无需物流） ----
     def confirm_ship(self, order_id: str) -> dict:
         """把「待发货」订单确认成「已发货」（虚拟发货/无需物流）。"""
@@ -147,3 +153,24 @@ def parse_order_list(resp: dict) -> list[dict]:
 
 def parse_orders(resp: dict) -> list[dict]:
     return parse_order_list(resp)
+
+
+def parse_item_list(resp: dict) -> list[dict]:
+    """解析「我发布的商品」：data.itemList / data.list，宽松兼容。"""
+    data = resp.get("data") or {}
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except Exception:
+            data = {}
+    items = _pick(data, "itemList", "list") or []
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        out.append({
+            "item_id": str(_pick(it, "itemId", "id", default="")),
+            "title": _pick(it, "title", default=""),
+            "price": _pick(it, "price", "priceInt", default=""),
+        })
+    return out
