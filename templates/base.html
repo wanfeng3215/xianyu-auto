@@ -97,6 +97,12 @@ code.mono{font-family:Consolas,monospace;font-size:12.5px;background:#f8fafc;pad
 .qqbox a{display:inline-flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:#b45309;text-decoration:none}
 .qqbox a:hover{color:#92400e;text-decoration:none}
 .qqbox .num{background:#f59e0b;color:#fff;padding:2px 10px;border-radius:8px;font-family:Consolas,monospace;letter-spacing:.05em}
+.pricebox{background:linear-gradient(135deg,#eef2ff,#ecfeff);border:1px solid #c7d2fe;border-radius:10px;padding:12px 14px;margin:12px 0;font-size:13px}
+.pricebox .ttl{font-weight:700;color:#3730a3;margin-bottom:6px}
+.pricebox table{width:100%;font-size:13px;border-collapse:collapse}
+.pricebox td{padding:3px 4px}
+.pricebox .p{color:#b45309;font-weight:700;text-align:right;white-space:nowrap}
+.pricebox .buy{margin-top:8px;color:#92400e;text-align:center}
 
 @media(max-width:800px){
   aside{position:fixed;z-index:9;transform:translateX(-100%);transition:.2s}
@@ -146,7 +152,10 @@ code.mono{font-family:Consolas,monospace;font-size:12.5px;background:#f8fafc;pad
       <button class="burger" type="button" onclick="document.body.classList.toggle('nav-open')">☰</button>
       <h1>{% block pagetitle %}{% endblock %}</h1>
     </div>
-    <div>{% block topbar %}{% endblock %}</div>
+    <div style="display:flex;align-items:center;gap:10px">
+      {% block topbar %}{% endblock %}
+      <form method="post" action="/logout" style="margin:0"><button class="gray sm" type="submit">🚪 退出登录</button></form>
+    </div>
   </div>
   <main>
 {% endif %}
