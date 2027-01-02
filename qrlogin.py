@@ -13,12 +13,14 @@
 import hashlib
 import json
 import random
+import re
 import time
 
 import httpx
 import segno
 
 PASSPORT = "https://passport.goofish.com"
+FACE_CHECK_API = PASSPORT + "/iv/photoVerify/check.do"
 APPKEY = "34839810"
 GAIA_API = "https://h5api.m.goofish.com/h5/mtop.gaia.nodejs.gaia.idle.data.gw.v2.index.get/1.0/"
 VERIFY_TARGET = "https://www.goofish.com/im"
@@ -141,6 +143,12 @@ def poll(scope: str) -> dict:
     if time.time() - st["started"] > 300:
         _states.pop(scope, None)
         return {"status": "expired"}
+
+    # ---- 风控人脸验证进行中：轮询 check.do ----
+    face = st.get("face")
+    if face:
+        return _face_poll(scope, st)
+
     form = {**qr, "ua": "", "navlanguage": "zh-CN", "navUserAgent": UA,
             "navPlatform": "web", "isIframe": "true",
             "documentReferer": VERIFY_TARGET, "defaultView": "qrcode"}
@@ -163,6 +171,15 @@ def poll(scope: str) -> dict:
     d = (body.get("content") or {}).get("data") or {}
     status = d.get("qrCodeStatus", "")
     if status == "CONFIRMED":
+        # iframeRedirect=true：平台要求人脸/风控验证，先走验证链拿人脸二维码
+        iframe_url = d.get("iframeRedirectUrl")
+        if d.get("iframeRedirect") and isinstance(iframe_url, str) and iframe_url.startswith("http"):
+            try:
+                face = _face_start(client, iframe_url)
+                st["face"] = face
+                return {"status": "face", "svg": face["svg"]}
+            except Exception:
+                pass  # 验证链没走通就退回普通完成流程
         # 把确认响应的 cookie 合并进 client jar（httpx 的 jar 有时收不全）
         for name, val in resp_cookies.items():
             try:
@@ -189,6 +206,72 @@ def _jar_debug(client: httpx.Client, resp_cookies: dict, d: dict) -> str:
     return (f"jar:{','.join(names[:24]) or '(空)'}"
             f" | resp:{','.join(sorted(resp_cookies)) or '(空)'}"
             f" | dkeys:{','.join(sorted(d.keys())[:16])}")
+
+
+def _face_start(client: httpx.Client, iframe_url: str) -> dict:
+    """风控验证链 步骤1-4：iframe_url → normal_validate → verify_modes →
+    identity_verify.htm → 抠出人脸验证二维码内容。返回 {htoken, svg, check_headers}。"""
+    r = client.get(iframe_url)          # 302 链自动跟随，cookie2 是身份锚点
+    html = r.text
+    m = re.search(r"htoken=([A-Za-z0-9_\-]+)", html)
+    if not m:
+        raise ValueError("人脸验证：没提到 htoken")
+    htoken = m.group(1)
+    m2 = re.search(
+        r'window\.location\.href\s*=\s*"(https://[^"]*?/iv/mini/verify_modes\.htm\?[^"]*)"',
+        html)
+    if not m2:
+        raise ValueError("人脸验证：没提到 verify_modes 链接")
+    vm_url = m2.group(1)
+    if vm_url.endswith("_umidfg="):
+        vm_url += "1"
+    r2 = client.get(vm_url)             # 302 落到 identity_verify.htm
+    m3 = re.search(r'new\s+Qrcode\(\{\s*text:\s*"([^"]+)"', r2.text)
+    if not m3:
+        raise ValueError("人脸验证：没提到人脸二维码")
+    content = m3.group(1)
+    svg = segno.make(content, error="M").svg_inline(scale=6)
+    check_headers = {
+        "User-Agent": UA,
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": f"{PASSPORT}/iv/mini/identity_verify.htm?htoken={htoken}",
+    }
+    return {"htoken": htoken, "svg": svg, "check_headers": check_headers}
+
+
+def _face_poll(scope: str, st: dict) -> dict:
+    """风控验证链 步骤5-6：轮询 check.do；code=3 通过后走 ivCheckLogin 收 Cookie。"""
+    client = st["client"]
+    face = st["face"]
+    if time.time() - st["started"] > 300:
+        _states.pop(scope, None)
+        return {"status": "expired"}
+    try:
+        resp = client.get(FACE_CHECK_API, params={"htoken": face["htoken"]},
+                          headers=face["check_headers"])
+        body = resp.json()
+    except Exception:
+        return {"status": "face", "svg": face["svg"]}
+    content = body.get("content") or {}
+    code = str(content.get("code", ""))
+    if code == "3":
+        # 验证通过 → 走 ivCheckLogin.htm 收登录 Cookie
+        iv_url = content.get("url")
+        if iv_url:
+            try:
+                client.get(iv_url, headers=face["check_headers"])
+            except Exception:
+                pass
+        _states.pop(scope, None)
+        cookie, dbg = _complete(client, {}, {})
+        if cookie:
+            return {"status": "confirmed", "cookie": cookie}
+        return {"status": "error", "message": "人脸验证通过但没换到 Cookie。诊断 → " + dbg}
+    if code == "0":
+        return {"status": "face", "svg": face["svg"]}
+    return {"status": "error",
+            "message": f"人脸验证 check 返回 code={code}: {resp.text[:150]}"}
 
 
 def _complete(client: httpx.Client, d: dict, resp_cookies: dict):
