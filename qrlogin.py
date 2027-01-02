@@ -151,12 +151,25 @@ def poll(scope: str) -> dict:
         body = r.json()
     except Exception:
         return {"status": "error", "message": "query 返回非 JSON"}
+    # CONFIRMED 时 unb 等身份 cookie 在响应的 Set-Cookie 里，手动捞出来
+    resp_cookies = {}
+    try:
+        for c in r.cookies.jar:
+            resp_cookies[c.name] = c.value
+    except Exception:
+        pass
     if body.get("hasError"):
         return {"status": "error", "message": str(body)[:200]}
     d = (body.get("content") or {}).get("data") or {}
     status = d.get("qrCodeStatus", "")
     if status == "CONFIRMED":
-        cookie, dbg = _complete(client, d)
+        # 把确认响应的 cookie 合并进 client jar（httpx 的 jar 有时收不全）
+        for name, val in resp_cookies.items():
+            try:
+                client.cookies.set(name, val, domain=".goofish.com", path="/")
+            except Exception:
+                pass
+        cookie, dbg = _complete(client, d, resp_cookies)
         _states.pop(scope, None)
         if cookie:
             return {"status": "confirmed", "cookie": cookie}
@@ -170,13 +183,15 @@ def poll(scope: str) -> dict:
     return {"status": "waiting"}
 
 
-def _jar_debug(client: httpx.Client) -> str:
+def _jar_debug(client: httpx.Client, resp_cookies: dict, d: dict) -> str:
     names = sorted({c.name for c in client.cookies.jar
                     if any(x in (c.domain or "") for x in ("taobao.com", "goofish.com"))})
-    return ",".join(names[:24]) or "(空)"
+    return (f"jar:{','.join(names[:24]) or '(空)'}"
+            f" | resp:{','.join(sorted(resp_cookies)) or '(空)'}"
+            f" | dkeys:{','.join(sorted(d.keys())[:16])}")
 
 
-def _complete(client: httpx.Client, d: dict):
+def _complete(client: httpx.Client, d: dict, resp_cookies: dict):
     """确认扫码后换 Cookie。返回 (cookie, 诊断串)。"""
     # 1) 确认结果里带的跨域种 Cookie 的 URL（对照旧淘宝流程）
     for field in ("asyncUrls", "miniVsts", "miniLogouts"):
@@ -214,13 +229,18 @@ def _complete(client: httpx.Client, d: dict):
         pass
     # 4) 种 _m_h5_tk
     _seed_h5tk(client)
-    # 拼 Cookie 串（unb 可能种在 .taobao.com 域，不限域检查）
+    # 拼 Cookie 串（unb 可能种在 .taobao.com 域或只在确认响应里，都不限域检查）
     parts = []
+    seen = set()
     for c in client.cookies.jar:
         if any(dom in (c.domain or "") for dom in ("taobao.com", "goofish.com")):
             parts.append(f"{c.name}={c.value}")
+            seen.add(c.name)
+    for name, val in resp_cookies.items():
+        if name not in seen:
+            parts.append(f"{name}={val}")
     cookie = "; ".join(parts)
-    has_unb = any(c.name == "unb" for c in client.cookies.jar)
-    if "_m_h5_tk" not in cookie or not has_unb:
-        return "", _jar_debug(client)
-    return cookie, _jar_debug(client)
+    all_names = seen | set(resp_cookies)
+    if "_m_h5_tk" not in cookie or "unb" not in all_names:
+        return "", _jar_debug(client, resp_cookies, d)
+    return cookie, _jar_debug(client, resp_cookies, d)
