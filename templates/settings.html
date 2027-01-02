@@ -64,7 +64,8 @@ function pollQr(){
         '<img src="'+j.png+'" style="max-width:100%;max-height:100%;display:block;margin:auto"/>';
       el.textContent = (j.svg || j.png)
         ? '🧑 风控验证：用刚才扫码的手机扫屏幕上的二维码，完成人脸验证'
-        : '🧑 平台风控验证，正在准备…（稍等几秒）';
+        : '🧑 风控验证准备中…（' + (j.stage || 'starting')
+          + ' · 截图' + (j.shots || 0) + '张' + (j.cap_err ? ' · ' + j.cap_err : '') + '）';
     }
     else if (j.status === 'confirmed'){
       clearInterval(qrTimer);
