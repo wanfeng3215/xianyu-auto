@@ -156,11 +156,12 @@ def poll(scope: str) -> dict:
     d = (body.get("content") or {}).get("data") or {}
     status = d.get("qrCodeStatus", "")
     if status == "CONFIRMED":
-        cookie = _complete(client)
+        cookie, dbg = _complete(client, d)
         _states.pop(scope, None)
         if cookie:
             return {"status": "confirmed", "cookie": cookie}
-        return {"status": "error", "message": "确认后没换到 Cookie，重试一次"}
+        return {"status": "error",
+                "message": "确认后没换到 Cookie，重试一次。诊断 → " + dbg}
     if status in ("EXPIRED", "CANCELED"):
         _states.pop(scope, None)
         return {"status": "expired"}
@@ -169,27 +170,57 @@ def poll(scope: str) -> dict:
     return {"status": "waiting"}
 
 
-def _complete(client: httpx.Client) -> str:
-    """确认扫码后：走一遍 /im 收登录 Cookie，再种 _m_h5_tk，最后拼 Cookie 串。"""
+def _jar_debug(client: httpx.Client) -> str:
+    names = sorted({c.name for c in client.cookies.jar
+                    if any(x in (c.domain or "") for x in ("taobao.com", "goofish.com"))})
+    return ",".join(names[:24]) or "(空)"
+
+
+def _complete(client: httpx.Client, d: dict):
+    """确认扫码后换 Cookie。返回 (cookie, 诊断串)。"""
+    # 1) 确认结果里带的跨域种 Cookie 的 URL（对照旧淘宝流程）
+    for field in ("asyncUrls", "miniVsts", "miniLogouts"):
+        val = d.get(field)
+        urls = []
+        if isinstance(val, dict):
+            urls = [v for v in val.values() if isinstance(v, str) and v.startswith("http")]
+        elif isinstance(val, list):
+            urls = [v for v in val if isinstance(v, str) and v.startswith("http")]
+        for u in urls:
+            try:
+                client.get(u)
+            except Exception:
+                pass
+    for key in ("redirect", "parentRedirect", "iframeRedirect", "redirectUrl"):
+        url = d.get(key)
+        if isinstance(url, str) and url.startswith("http"):
+            try:
+                client.get(url, follow_redirects=True)
+            except Exception:
+                pass
+            break
+    # 2) 闲鱼 /im 落地（FishAgent 的做法）
     try:
         client.get(VERIFY_TARGET, follow_redirects=True,
                    headers={"User-Agent": UA, "Accept": "text/html",
                             "Referer": "https://www.goofish.com/"})
     except Exception:
         pass
-    if not _cookie_val(client, "unb"):
-        return ""
-    _seed_h5tk(client)
+    # 3) 闲鱼首页收齐域 Cookie
     try:
         client.get("https://www.goofish.com/", follow_redirects=True,
                    headers={"User-Agent": UA, "Accept": "text/html"})
     except Exception:
         pass
+    # 4) 种 _m_h5_tk
+    _seed_h5tk(client)
+    # 拼 Cookie 串（unb 可能种在 .taobao.com 域，不限域检查）
     parts = []
     for c in client.cookies.jar:
         if any(dom in (c.domain or "") for dom in ("taobao.com", "goofish.com")):
             parts.append(f"{c.name}={c.value}")
     cookie = "; ".join(parts)
-    if "_m_h5_tk" not in cookie or "unb" not in cookie:
-        return ""
-    return cookie
+    has_unb = any(c.name == "unb" for c in client.cookies.jar)
+    if "_m_h5_tk" not in cookie or not has_unb:
+        return "", _jar_debug(client)
+    return cookie, _jar_debug(client)
