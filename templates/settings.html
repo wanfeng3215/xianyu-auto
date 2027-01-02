@@ -58,6 +58,10 @@ function pollQr(){
     const el = document.getElementById('qrStatus');
     if (j.status === 'waiting') el.textContent = '等待扫码…（用闲鱼 App 扫二维码）';
     else if (j.status === 'scaned') el.textContent = '📱 已扫码，在手机上点确认';
+    else if (j.status === 'face'){
+      if (j.svg) document.getElementById('qrImg').innerHTML = j.svg;
+      el.textContent = '🧑 风控验证：请用刚才扫码的手机完成人脸验证';
+    }
     else if (j.status === 'confirmed'){
       clearInterval(qrTimer);
       el.textContent = '✅ 登录成功！Cookie 已保存';
