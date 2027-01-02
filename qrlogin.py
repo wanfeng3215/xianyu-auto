@@ -195,13 +195,9 @@ def poll(scope: str) -> dict:
         # iframeRedirect=true：平台要求人脸/风控验证，先走验证链拿人脸二维码
         iframe_url = d.get("iframeRedirectUrl")
         if d.get("iframeRedirect") and isinstance(iframe_url, str) and iframe_url.startswith("http"):
-            try:
-                face = _face_start(client, iframe_url)
-                st["face"] = face
-                return {"status": "face", "svg": face["svg"]}
-            except Exception as e:
-                st["face_err"] = str(e)[:200]
-            # 纯 HTTP 抠不动（页面是 JS 渲染的）→ 无头浏览器打开验证页
+            # 注意：iframeRedirectUrl 里的 iv_token 是一次性的，
+            # 用 httpx 先 GET 一次会把它烧掉（页面变成"流程已结束"），
+            # 所以这里必须直接交给无头浏览器，不能先试纯 HTTP。
             if not st.get("pw_started"):
                 st["pw_started"] = True
                 st["pw"] = {"stage": "starting", "png": None, "cookie": None, "err": None}
