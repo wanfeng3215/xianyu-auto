@@ -67,6 +67,8 @@ function pollQr(){
         : '🧑 风控验证准备中…（' + (j.stage || 'starting')
           + ' · 截图' + (j.shots || 0) + '张' + (j.cap_err ? ' · ' + j.cap_err : '') + '）'
           + (j.probe ? ' · ' + j.probe : '');
+      if (j.text) el.textContent += ' · 页面文字: ' + j.text;
+      if (j.purl) el.textContent += ' · ' + j.purl;
     }
     else if (j.status === 'confirmed'){
       clearInterval(qrTimer);
