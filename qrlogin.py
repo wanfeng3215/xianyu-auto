@@ -158,7 +158,10 @@ def poll(scope: str) -> dict:
             return {"status": "error", "message": "风控验证: " + pwst["err"]}
         if pwst.get("png"):
             return {"status": "face", "png": pwst["png"]}
-        return {"status": "face", "png": None}
+        return {"status": "face", "png": None,
+                "stage": pwst.get("stage", "starting"),
+                "shots": pwst.get("shots", 0),
+                "cap_err": pwst.get("cap_err", "")}
 
     # ---- 风控人脸验证进行中（纯 HTTP 链）：轮询 check.do ----
     face = st.get("face")
@@ -271,6 +274,7 @@ def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
         pwst = st.get("pw") or {}
         browser = ctx = p = None
         try:
+            pwst["stage"] = "launching"
             from playwright.sync_api import sync_playwright
             p = sync_playwright().start()
             exe = shutil.which("chromium") or shutil.which("chromium-browser") \
@@ -282,6 +286,7 @@ def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
                       "--renderer-process-limit=2", "--disable-extensions",
                       "--disable-background-networking", "--mute-audio",
                       "--js-flags=--max-old-space-size=256", "--lang=zh-CN"])
+            pwst["stage"] = "opening"
             ctx = browser.new_context(viewport={"width": 540, "height": 960},
                                       locale="zh-CN", user_agent=UA)
             seed = []
@@ -298,9 +303,10 @@ def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
             page = ctx.new_page()
             page.goto(iframe_url, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(2500)
-            pwst["stage"] = "verifying"
+            pwst["stage"] = "waiting"
             deadline = time.time() + 280
             last_shot = 0.0
+            shots = 0
             while time.time() < deadline:
                 cookies = ctx.cookies()
                 if any(c["name"] == "unb" and c["value"] for c in cookies):
@@ -325,9 +331,14 @@ def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
                 if time.time() - last_shot > 4:
                     last_shot = time.time()
                     try:
-                        pwst["png"] = _capture_qr_png(page)
-                    except Exception:
-                        pass
+                        png = _capture_qr_png(page)
+                        if png:
+                            pwst["png"] = png
+                            shots += 1
+                        pwst["shots"] = shots
+                        pwst["url"] = page.url[:100]
+                    except Exception as e:
+                        pwst["cap_err"] = str(e)[:100]
                 time.sleep(1.5)
             else:
                 pwst["err"] = "验证页 280 秒内没等到 unb"
