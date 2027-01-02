@@ -1,70 +1,153 @@
 # -*- coding: utf-8 -*-
-"""淘宝/闲鱼扫码登录：生成二维码 → 轮询 → 换取 Cookie。
+"""闲鱼扫码登录 — passport.goofish.com 专属流程（闲鱼 App 可扫）。
 
-流程（对照 havana-nlogin 官方登录页 JS）:
-  1. POST login.taobao.com/newlogin/qrcode/generate.do
-       → data.t, data.ck, data.codeContent(二维码内容)
-  2. 每 2 秒 POST login.taobao.com/newlogin/qrcode/query.do  (t, ck)
-       → data.qrCodeStatus: 无值=未扫 / SCANED=已扫 / CONFIRMED=已确认 / EXPIRED=过期
-  3. CONFIRMED 后：跟着结果里的 redirect/asyncUrls/miniVsts 走一遍（拿登录 Cookie），
-     再访问一次 mtop 接口拿 _m_h5_tk，拼出完整 Cookie 串。
+对照 FishAgent 开源实现：
+  1. 拿 _m_h5_tk：h5api.m.goofish.com 的 gaia 接口（appKey 34839810）
+  2. GET passport.goofish.com/mini_login.htm → window.viewData.loginFormData → qrParams
+  3. GET newlogin/qrcode/generate.do?qrParams → codeContent（闲鱼专属二维码）
+  4. POST newlogin/qrcode/query.do → qrCodeStatus 轮询
+  5. CONFIRMED → 访问 www.goofish.com/im 完成登录 → 收 Cookie → 种 _m_h5_tk
 
-全程用同一个 httpx.Client，Cookie 自动留在 jar 里。
+多会话：_states[scope]，scope = "admin" 或 "u<uid>"。
 """
+import hashlib
+import json
+import random
 import time
-from urllib.parse import urlparse
 
 import httpx
 import segno
 
-from xianyu import MTOP_BASE, DEFAULT_APPKEY
-
-LOGIN_BASE = "https://login.taobao.com"
+PASSPORT = "https://passport.goofish.com"
+APPKEY = "34839810"
+GAIA_API = "https://h5api.m.goofish.com/h5/mtop.gaia.nodejs.gaia.idle.data.gw.v2.index.get/1.0/"
+VERIFY_TARGET = "https://www.goofish.com/im"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
-# 多会话状态：{scope: {...}}，scope = "admin" 或 "u<uid>"
+# {scope: {client, qr, started}}
 _states = {}
+
+
+def _md5(s: str) -> str:
+    return hashlib.md5(s.encode()).hexdigest()
+
+
+def _cookie_val(client: httpx.Client, name: str) -> str:
+    for c in client.cookies.jar:
+        if c.name == name and "goofish" in (c.domain or ""):
+            return c.value
+    return ""
+
+
+def _seed_h5tk(client: httpx.Client) -> bool:
+    """调 gaia 接口拿到 _m_h5_tk（第一次无 token 调用也会下发 Cookie）。"""
+    data = '{"bizScene":"home"}'
+    for _ in range(3):
+        tk = _cookie_val(client, "_m_h5_tk").split("_")[0]
+        t = str(int(time.time() * 1000))
+        params = {
+            "jsv": "2.7.2", "appKey": APPKEY, "t": t,
+            "sign": _md5(f"{tk}&{t}&{APPKEY}&{data}"),
+            "v": "1.0", "type": "originaljson", "dataType": "json",
+            "timeout": "20000",
+            "api": "mtop.gaia.nodejs.gaia.idle.data.gw.v2.index.get", "data": data,
+        }
+        try:
+            client.get(GAIA_API, params=params,
+                       headers={"Referer": "https://www.goofish.com/"})
+        except Exception:
+            pass
+        if _cookie_val(client, "_m_h5_tk"):
+            return True
+    return False
+
+
+def _passport_headers() -> dict:
+    return {
+        "User-Agent": UA,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        "Origin": PASSPORT,
+        "Referer": PASSPORT + "/",
+    }
+
+
+def _extract_json(html: str, marker: str) -> dict:
+    """从 HTML 里抠 window.viewData = {...} 这种赋值。"""
+    i = html.find(marker)
+    if i < 0:
+        raise ValueError(f"没找到 {marker}")
+    start = html.find("{", i)
+    depth = 0
+    for j in range(start, len(html)):
+        if html[j] == "{":
+            depth += 1
+        elif html[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return json.loads(html[start:j + 1])
+    raise ValueError("viewData 括号不闭合")
+
+
+def _login_params(client: httpx.Client) -> dict:
+    params = {
+        "lang": "zh_cn", "appName": "xianyu", "appEntrance": "web",
+        "styleType": "vertical", "bizParams": "", "notLoadSsoView": "false",
+        "notKeepLogin": "false", "isMobile": "false", "qrCodeFirst": "false",
+        "stie": "77", "rnd": str(random.random()),
+    }
+    r = client.get(PASSPORT + "/mini_login.htm", params=params,
+                   headers={**_passport_headers(), "Accept": "text/html",
+                            "Referer": "https://www.goofish.com/"})
+    view = _extract_json(r.text, "window.viewData")
+    form = view.get("loginFormData")
+    if not form:
+        raise ValueError("mini_login 没返回 loginFormData")
+    qr = {k: ("" if v is None else str(v)) for k, v in form.items()}
+    qr["umidTag"] = "SERVER"
+    return qr
 
 
 def start(scope: str) -> dict:
     """生成二维码。返回 {svg, code_content}。"""
     client = httpx.Client(timeout=20, headers={
         "User-Agent": UA,
-        "Referer": LOGIN_BASE + "/",
-        "Origin": LOGIN_BASE,
+        "Referer": "https://www.goofish.com/",
+        "Origin": "https://www.goofish.com",
     })
-    r = client.post(LOGIN_BASE + "/newlogin/qrcode/generate.do", data={
-        "appName": "taobao",
-        "appEntrance": "taobao",
-        "returnUrl": "https://www.goofish.com/",
-    })
-    body = r.json()
-    d = body["content"]["data"]
-    svg = segno.make(d["codeContent"], error="M").svg_inline(scale=7)
-    _states[scope] = {
-        "client": client, "t": d["t"], "ck": d["ck"],
-        "code_content": d["codeContent"], "started": time.time(),
-    }
-    return {"svg": svg, "code_content": d["codeContent"]}
+    if not _seed_h5tk(client):
+        raise RuntimeError("初始化 _m_h5_tk 失败")
+    qr = _login_params(client)
+    r = client.get(PASSPORT + "/newlogin/qrcode/generate.do", params=qr,
+                   headers=_passport_headers())
+    payload = r.json()
+    data = (payload.get("content") or {}).get("data") or {}
+    if not data.get("codeContent"):
+        raise RuntimeError(f"二维码生成失败: {str(payload)[:200]}")
+    svg = segno.make(data["codeContent"], error="M").svg_inline(scale=7)
+    qr["t"] = str(data.get("t", ""))
+    qr["ck"] = str(data.get("ck", ""))
+    _states[scope] = {"client": client, "qr": qr, "started": time.time()}
+    return {"svg": svg, "code_content": data["codeContent"]}
 
 
 def poll(scope: str) -> dict:
-    """轮询一次。返回 {status: waiting|scaned|confirmed|expired|error, ...}。
-
-    confirmed 时自动完成 Cookie 交换，Cookie 放在结果的 cookie 字段里，
-    由调用方决定存哪（管理员→settings，用户→users.xy_cookie）。
-    """
+    """轮询一次。confirmed 时换 Cookie，放在结果 cookie 字段。"""
     st = _states.get(scope)
     if not st:
         return {"status": "idle"}
-    client, t, ck = st["client"], st["t"], st["ck"]
+    client, qr = st["client"], st["qr"]
     if time.time() - st["started"] > 300:
         _states.pop(scope, None)
         return {"status": "expired"}
-    r = client.post(LOGIN_BASE + "/newlogin/qrcode/query.do",
-                    data={"t": t, "ck": ck, "appName": "taobao", "appEntrance": "taobao"})
+    form = {**qr, "ua": "", "navlanguage": "zh-CN", "navUserAgent": UA,
+            "navPlatform": "web", "isIframe": "true",
+            "documentReferer": VERIFY_TARGET, "defaultView": "qrcode"}
     try:
+        r = client.post(PASSPORT + "/newlogin/qrcode/query.do", data=form,
+                        headers={**_passport_headers(),
+                                 "Content-Type": "application/x-www-form-urlencoded"})
         body = r.json()
     except Exception:
         return {"status": "error", "message": "query 返回非 JSON"}
@@ -73,77 +156,40 @@ def poll(scope: str) -> dict:
     d = (body.get("content") or {}).get("data") or {}
     status = d.get("qrCodeStatus", "")
     if status == "CONFIRMED":
-        cookie = _exchange(client, d)
+        cookie = _complete(client)
         _states.pop(scope, None)
         if cookie:
             return {"status": "confirmed", "cookie": cookie}
-        return {"status": "error", "message": "确认后没换到 Cookie，看服务端日志"}
+        return {"status": "error", "message": "确认后没换到 Cookie，重试一次"}
     if status in ("EXPIRED", "CANCELED"):
         _states.pop(scope, None)
         return {"status": "expired"}
-    if status == "SCANED":
+    if status in ("SCANED", "SCANNED"):
         return {"status": "scaned"}
     return {"status": "waiting"}
 
 
-def _exchange(client: httpx.Client, d: dict) -> str:
-    """扫码确认后换取 Cookie。"""
-    # 1) 结果里可能带的落地像素/脚本 URL（跨域种 Cookie 用）
-    for field in ("asyncUrls", "miniVsts", "miniLogouts"):
-        val = d.get(field)
-        urls = []
-        if isinstance(val, dict):
-            urls = [v for v in val.values() if isinstance(v, str) and v.startswith("http")]
-        elif isinstance(val, list):
-            urls = [v for v in val if isinstance(v, str) and v.startswith("http")]
-        for u in urls:
-            try:
-                client.get(u)
-            except Exception:
-                pass
-    # 2) 跳转链
-    for key in ("redirect", "parentRedirect", "iframeRedirect", "redirectUrl"):
-        url = d.get(key)
-        if isinstance(url, str) and url.startswith("http"):
-            try:
-                client.get(url, follow_redirects=True)
-            except Exception:
-                pass
-            break
-    # 3) 访问闲鱼主页，让 jar 里集齐 goofish 域 Cookie
+def _complete(client: httpx.Client) -> str:
+    """确认扫码后：走一遍 /im 收登录 Cookie，再种 _m_h5_tk，最后拼 Cookie 串。"""
     try:
-        client.get("https://www.goofish.com/", follow_redirects=True)
+        client.get(VERIFY_TARGET, follow_redirects=True,
+                   headers={"User-Agent": UA, "Accept": "text/html",
+                            "Referer": "https://www.goofish.com/"})
     except Exception:
         pass
-    # 4) 打一次 mtop 拿 _m_h5_tk（第一次返回 TOKEN 错误也会下发 Cookie）
-    jar = client.cookies
-    for _ in range(2):
-        tk = ""
-        m = jar.get("_m_h5_tk", domain=".goofish.com")
-        if m:
-            tk = m.value.split("_")[0]
-        import hashlib, json
-        t_ms = str(int(time.time() * 1000))
-        data_str = json.dumps({"pageIndex": 1, "pageSize": 1, "orderStatus": "all"},
-                              separators=(",", ":"))
-        sign = hashlib.md5(f"{tk}&{t_ms}&{DEFAULT_APPKEY}&{data_str}".encode()).hexdigest()
-        try:
-            client.get(MTOP_BASE.format(api="mtop.taobao.idle.trade.orderlist.h5", ver="1.0"),
-                       params={"jsv": "2.6.1", "appKey": DEFAULT_APPKEY, "t": t_ms,
-                               "sign": sign, "api": "mtop.taobao.idle.trade.orderlist.h5",
-                               "v": "1.0", "type": "originaljson", "dataType": "json",
-                               "data": data_str},
-                       headers={"Referer": "https://www.goofish.com/"})
-        except Exception:
-            break
-        if jar.get("_m_h5_tk", domain=".goofish.com"):
-            break
-    # 5) 拼 Cookie 串
+    if not _cookie_val(client, "unb"):
+        return ""
+    _seed_h5tk(client)
+    try:
+        client.get("https://www.goofish.com/", follow_redirects=True,
+                   headers={"User-Agent": UA, "Accept": "text/html"})
+    except Exception:
+        pass
     parts = []
-    for c in jar.jar:
+    for c in client.cookies.jar:
         if any(dom in (c.domain or "") for dom in ("taobao.com", "goofish.com")):
             parts.append(f"{c.name}={c.value}")
     cookie = "; ".join(parts)
-    if "_m_h5_tk" not in cookie:
+    if "_m_h5_tk" not in cookie or "unb" not in cookie:
         return ""
     return cookie
