@@ -158,7 +158,8 @@ def poll(scope: str) -> dict:
             return {"status": "error", "message": "风控验证: " + pwst["err"]}
         if pwst.get("png"):
             return {"status": "face", "png": pwst["png"],
-                    "probe": pwst.get("probe", "")}
+                    "probe": pwst.get("probe", ""),
+                    "text": pwst.get("text", ""), "purl": pwst.get("url", "")}
         return {"status": "face", "png": None,
                 "stage": pwst.get("stage", "starting"),
                 "shots": pwst.get("shots", 0),
@@ -264,8 +265,7 @@ def _capture_qr_png(page):
         except Exception:
             continue
     info = (f"canv={n_c} img={n_i} svg={n_s}"
-            f" title={(page.title() or '')[:30]}"
-            f" url={page.url[:70]}")
+            f" url={page.url[:60]}")
     if not best:
         shot = page.screenshot()
         return "data:image/png;base64," + base64.b64encode(shot).decode(), info
@@ -317,7 +317,20 @@ def _face_browser(scope: str, st: dict, iframe_url: str) -> None:
             page = ctx.new_page()
             page.goto(iframe_url, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(2500)
+            try:
+                txt = (page.evaluate("document.body.innerText") or "").strip()
+            except Exception:
+                txt = ""
             pwst["stage"] = "waiting"
+            pwst["text"] = re.sub(r"\s+", " ", txt)[:150]
+            pwst["url"] = page.url[:110]
+            # 打开后立刻来一帧，别让前端干等
+            try:
+                png, info = _capture_qr_png(page)
+                pwst["png"] = png
+                pwst["probe"] = info
+            except Exception:
+                pass
             deadline = time.time() + 280
             last_shot = 0.0
             shots = 0
