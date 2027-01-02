@@ -45,7 +45,37 @@
   <p class="muted" id="testResult" style="white-space:pre-wrap;word-break:break-all;margin-top:16px"></p>
 </div>
 
+<div class="card" style="max-width:700px">
+  <h3>🏷️ 我发布的闲鱼商品</h3>
+  <p class="muted">拉取你绑定闲鱼账号里发布的全部商品。点「➕ 加卡密」自动建一个自动发货商品，进去导入卡密后，买家付款就自动发卡密 + 自动确认发货。</p>
+  <button type="button" onclick="loadItems(this)">🔄 拉取商品列表</button>
+  <div id="itemsBox" style="margin-top:14px"></div>
+</div>
+
 <script>
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+async function loadItems(btn){
+  btn.disabled = true; btn.textContent = '拉取中…';
+  const box = document.getElementById('itemsBox');
+  try {
+    const r = await fetch('/account/items');
+    const j = await r.json();
+    if (j.error){ box.innerHTML = '<div class="alert">拉取失败：' + esc(j.error) + '</div>'; }
+    else if (!j.items || !j.items.length){ box.innerHTML = '<p class="muted">这个闲鱼账号还没有发布中的商品</p>'; }
+    else {
+      box.innerHTML = j.items.map(function(it){
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)">'
+          + '<div style="min-width:0"><b>' + esc(it.title || '(无标题)') + '</b>'
+          + '<div class="muted">¥' + esc(it.price) + ' · ID ' + esc(it.item_id) + '</div></div>'
+          + '<form method="post" action="/account/items/bind" style="margin:0;flex-shrink:0">'
+          + '<input type="hidden" name="item_id" value="' + esc(it.item_id) + '">'
+          + '<input type="hidden" name="title" value="' + esc(it.title) + '">'
+          + '<button class="sm" type="submit">➕ 加卡密</button></form></div>';
+      }).join('');
+    }
+  } catch(e){ box.innerHTML = '<div class="alert">请求出错：' + esc(String(e)) + '</div>'; }
+  btn.disabled = false; btn.textContent = '🔄 拉取商品列表';
+}
 async function testConn(btn){
   btn.disabled = true; document.getElementById('testResult').textContent = '请求中…';
   const r = await fetch('/account/test', {method:'POST'});
